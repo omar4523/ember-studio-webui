@@ -98,6 +98,19 @@
           </span>
           <span class="nav-dot"></span>
         </a>
+
+        <a href="#/analyze" data-route="analyze" class="nav-item" id="nav-analyze">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span>5. Video Analyzer</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
       </nav>
     </div>
 
@@ -575,6 +588,92 @@
       <div id="checker-results-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
         <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
           Enter a Prompts/Batches path and Scene Images folder, then click <span class="text-amber-400 font-medium">Run Scene Check</span>.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 5: VIDEO ANALYZER ==================== -->
+    <section id="page-analyze" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 5</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Video Analyzer &amp; Scene Grid</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Detect all scene cuts, pacing &amp; fight intensity, build master grid, and sync to story audio</p>
+        </div>
+        <button id="btn-run-analyze" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
+          <span>Analyze Video</span>
+        </button>
+      </div>
+
+      <!-- Inputs Card -->
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <div class="md:col-span-5">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Reference / Story Video (.MP4 / .MKV)</label>
+          <input id="analyze-video-path" type="text" placeholder="c:\video file\reference_video.mp4" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Start (MM:SS)</label>
+          <input id="analyze-start" type="text" value="00:00" placeholder="00:00" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">End (MM:SS)</label>
+          <input id="analyze-end" type="text" value="" placeholder="Full Video" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div class="md:col-span-1">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Cut Thresh</label>
+          <input id="analyze-threshold" type="number" step="0.02" min="0.1" max="0.8" value="0.28" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-2 text-xs font-mono-num text-white focus:outline-none" />
+        </div>
+        <div class="md:col-span-2 flex items-center justify-end gap-2.5 pb-1">
+          <span class="text-xs text-slate-300">Sync Audio</span>
+          <button id="analyze-sync-toggle" type="button" class="ember-toggle on" aria-pressed="true">
+            <span class="ember-toggle-knob"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Total Scenes</div>
+          <div id="an-kpi-total" class="text-2xl font-bold font-mono-num text-white mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Avg Shot Duration</div>
+          <div id="an-kpi-avg" class="text-2xl font-bold font-mono-num text-cyan-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Fight / Action Cuts</div>
+          <div id="an-kpi-fight" class="text-2xl font-bold font-mono-num text-amber-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Calm / Story Cuts</div>
+          <div id="an-kpi-calm" class="text-2xl font-bold font-mono-num text-emerald-400 mt-1">--</div>
+        </div>
+      </div>
+
+      <!-- Pacing Chart + Actions -->
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pacing &amp; Fight Intensity (Cuts per Minute)</div>
+            <div id="an-meta-sub" class="text-[11px] text-slate-500 font-mono-num mt-0.5">Analyze a video to see pacing curve &amp; scene grid</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button data-an-filter="all" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer">All</button>
+            <button data-an-filter="FIGHT" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Fight / Action</button>
+            <button data-an-filter="CALM" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Calm</button>
+            <button id="btn-an-open-dir" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Analysis Folder</button>
+          </div>
+        </div>
+        <div class="h-[140px]">
+          <canvas id="analyze-pacing-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Master Scene Grid (All Scenes + Synced Story Audio) -->
+      <div id="analyze-scenes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+        <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
+          Enter a video path above and click <span class="text-amber-400 font-medium">Analyze Video</span> to build the full scene grid synced to story audio.
         </div>
       </div>
     </section>

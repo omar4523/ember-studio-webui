@@ -46,6 +46,15 @@ Ember Studio splits long-form narrated panel/scene video production into three d
 
 ---
 
+### 5. Video Analyzer & Scene Grid (`/analyze`)
+![Video Analyzer & Scene Grid](docs/images/page5_analyze.png)
+
+- **Scene Cut & Pacing Detection (`video_analyzer.py`)**: Scans any reference or story video (`.mp4`, `.mkv`, `.mov`, or custom `Start` → `End` window) via FFmpeg scene-change detection (`gt(scene, threshold)`), computing average/median shot duration, cuts-per-minute chart, and classifying cuts into **`FIGHT` / `NORMAL` / `CALM`**.
+- **Master Scene Grid (`scene_grid_all.jpg`)**: Extracts a thumbnail for **every** detected scene and compiles a labeled contact-sheet grid (`#Index Timestamp [PACING]`) plus a browsable WebUI grid.
+- **Synced Story Audio**: Optionally runs `faster-whisper` (6 GB VRAM safe) on the video's audio track and maps spoken narration directly beneath each scene card, exporting `video_analysis.json` and `VIDEO_ANALYSIS.md`.
+
+---
+
 ## Project Structure
 
 ```text

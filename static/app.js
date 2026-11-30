@@ -40,10 +40,16 @@
       imageDirs: [],
       result: null,
     },
+    analyze: {
+      filter: 'all',
+      syncAudio: true,
+      result: null,
+    },
   };
 
   let speedChart = null;
   let sparklineChart = null;
+  let pacingChart = null;
   let telemetryWs = null;
   let wsReconnectTimer = null;
   let queuePollTimer = null;
@@ -132,14 +138,14 @@
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker'].includes(hash)) return hash;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker'].includes(path)) return path;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze'].includes(path)) return path;
     return 'whisper';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue', 'checker'].includes(route)) route = 'whisper';
+    if (!['whisper', 'render', 'queue', 'checker', 'analyze'].includes(route)) route = 'whisper';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -1645,12 +1651,169 @@
     });
   }
 
+  // ==================== PAGE 5: VIDEO ANALYZER ====================
+  function renderAnalyzePacingChart(cutsPerMin) {
+    const canvas = $('analyze-pacing-chart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    const labels = (cutsPerMin || []).map((_, i) => `Min ${i + 1}`);
+    const values = cutsPerMin || [];
+
+    if (!pacingChart) {
+      const ctx = canvas.getContext('2d');
+      pacingChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Cuts / min',
+            data: values,
+            backgroundColor: values.map((v) => (v >= 15 ? 'rgba(245, 158, 11, 0.85)' : 'rgba(6, 182, 212, 0.65)')),
+            borderRadius: 4,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 10 } } },
+            y: { beginAtZero: true, grid: { color: 'rgba(30,36,48,0.6)' }, ticks: { color: '#64748B', font: { size: 10 } } },
+          },
+        },
+      });
+    } else {
+      pacingChart.data.labels = labels;
+      pacingChart.data.datasets[0].data = values;
+      pacingChart.data.datasets[0].backgroundColor = values.map((v) => (v >= 15 ? 'rgba(245, 158, 11, 0.85)' : 'rgba(6, 182, 212, 0.65)'));
+      pacingChart.update('none');
+    }
+  }
+
+  function renderAnalyzeResults() {
+    const data = state.analyze.result;
+    const grid = $('analyze-scenes-grid');
+    if (!data || !Array.isArray(data.scenes)) return;
+
+    $('an-kpi-total').textContent = String(data.total_scenes ?? 0);
+    $('an-kpi-avg').textContent = `${data.avg_shot_sec ?? 0}s`;
+    $('an-kpi-fight').textContent = String(data.fight_scenes ?? 0);
+    $('an-kpi-calm').textContent = String(data.calm_scenes ?? 0);
+    $('an-meta-sub').textContent = `${data.video_name} • ${data.width}x${data.height} @ ${data.fps}fps • Median ${data.median_shot_sec}s • Grid: scene_grid_all.jpg`;
+    $('btn-an-open-dir').disabled = !data.output_dir;
+
+    renderAnalyzePacingChart(data.cuts_per_min || []);
+
+    const filter = state.analyze.filter;
+    const filtered = data.scenes.filter((s) => (filter === 'all' ? true : s.pacing === filter));
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No scenes match this pacing filter.</div>`;
+      return;
+    }
+
+    grid.innerHTML = '';
+    filtered.forEach((sc) => {
+      const isFight = sc.pacing === 'FIGHT';
+      const isCalm = sc.pacing === 'CALM';
+      const borderCls = isFight ? 'border-amber-500/45' : isCalm ? 'border-emerald-500/40' : 'border-[#1E2430]';
+      const badgeCls = isFight
+        ? 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+        : isCalm
+        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
+        : 'bg-slate-700/30 text-slate-300 border-slate-600/40';
+
+      const card = document.createElement('div');
+      card.className = `bg-[#131823] border ${borderCls} rounded-xl overflow-hidden flex flex-col transition hover:border-[#283142]`;
+      card.innerHTML = `
+        <div class="relative aspect-video bg-[#0B0E14]">
+          <img src="/api/browse?path=${encodeURIComponent(sc.thumb_path)}&thumbnail=1" alt="Scene ${sc.index}" class="w-full h-full object-cover" loading="lazy" />
+          <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-white font-semibold">#${String(sc.index).padStart(2, '0')} • ${formatTimestamp(sc.start)}</span>
+          <span class="absolute top-2 right-2 px-2 py-0.5 rounded border text-[10px] font-semibold ${badgeCls}">${escapeHtml(sc.pacing)}</span>
+          <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-cyan-300">${sc.duration}s</span>
+        </div>
+        <div class="p-3 text-xs text-slate-300 leading-relaxed flex-1">
+          ${sc.transcript ? escapeHtml(sc.transcript) : '<span class="text-slate-600 italic">No spoken dialogue in this cut</span>'}
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function initAnalyzePage() {
+    $('analyze-sync-toggle').addEventListener('click', () => {
+      state.analyze.syncAudio = !state.analyze.syncAudio;
+      setToggleState($('analyze-sync-toggle'), state.analyze.syncAudio);
+    });
+
+    document.querySelectorAll('.an-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.analyze.filter = btn.dataset.anFilter;
+        document.querySelectorAll('.an-filter-btn').forEach((b) => {
+          const active = b.dataset.anFilter === state.analyze.filter;
+          b.className = active
+            ? 'an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer'
+            : 'an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer';
+        });
+        renderAnalyzeResults();
+      });
+    });
+
+    $('btn-run-analyze').addEventListener('click', async () => {
+      const videoPath = $('analyze-video-path').value.trim();
+      if (!videoPath) {
+        showToast('Enter a Reference / Story Video path', 'amber');
+        return;
+      }
+      const btn = $('btn-run-analyze');
+      btn.disabled = true;
+      btn.textContent = 'Analyzing...';
+      try {
+        const startSec = parseTimestampInput($('analyze-start').value) ?? 0.0;
+        const endRaw = $('analyze-end').value.trim();
+        const endSec = endRaw ? parseTimestampInput(endRaw) : null;
+        const res = await apiJson('/api/analyze/run', {
+          method: 'POST',
+          body: JSON.stringify({
+            video_path: videoPath,
+            threshold: parseFloat($('analyze-threshold').value || '0.28'),
+            sync_audio: state.analyze.syncAudio,
+            model_size: $('whisper-model-select')?.value || 'small',
+            start_sec: startSec,
+            end_sec: endSec,
+          }),
+        });
+        state.analyze.result = res;
+        renderAnalyzeResults();
+        showToast(`Analyzed ${res.total_scenes} scenes (${res.fight_scenes} FIGHT, ${res.calm_scenes} CALM)`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Analyze Video';
+      }
+    });
+
+    $('btn-an-open-dir').addEventListener('click', async () => {
+      const dir = state.analyze.result?.output_dir;
+      if (!dir) return;
+      try {
+        await apiJson('/api/open-folder', {
+          method: 'POST',
+          body: JSON.stringify({ path: dir }),
+        });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
   // ==================== BOOT ====================
   document.addEventListener('DOMContentLoaded', () => {
     initWhisperPage();
     initRenderPage();
     initQueuePage();
     initCheckerPage();
+    initAnalyzePage();
     initRouter();
     initTelemetryWebSocket();
     fetchRenderStatus();

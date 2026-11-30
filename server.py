@@ -21,6 +21,7 @@ if str(APP_DIR) not in sys.path:
 from queue_manager import QueueManager, open_folder_in_explorer
 from render_engine import RenderEngine
 from scene_checker import run_scene_check
+from video_analyzer import run_video_analysis
 from whisper_matcher import IMAGE_EXTS, compute_waveform, probe_audio_duration, run_whisper_match
 
 STATIC_DIR = APP_DIR / "static"
@@ -127,6 +128,16 @@ class SceneCheckReq(BaseModel):
     output_dir: str | None = ""
 
 
+class VideoAnalyzeReq(BaseModel):
+    video_path: str
+    output_dir: str | None = ""
+    threshold: float = 0.28
+    sync_audio: bool = True
+    model_size: str = "small"
+    start_sec: float = 0.0
+    end_sec: float | None = None
+
+
 # ---------------- SPA Routes ----------------
 def _serve_spa() -> FileResponse:
     idx = STATIC_DIR / "index.html"
@@ -140,6 +151,7 @@ def _serve_spa() -> FileResponse:
 @app.get("/render")
 @app.get("/queue")
 @app.get("/checker")
+@app.get("/analyze")
 def spa_routes() -> FileResponse:
     return _serve_spa()
 
@@ -400,6 +412,26 @@ async def api_checker_run(req: SceneCheckReq) -> dict[str, Any]:
         )
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------- Page 5: Video Analyzer Endpoint ----------------
+@app.post("/api/analyze/run")
+async def api_analyze_run(req: VideoAnalyzeReq) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            run_video_analysis,
+            video_path=req.video_path,
+            output_dir=req.output_dir or None,
+            threshold=req.threshold,
+            sync_audio=req.sync_audio,
+            model_size=req.model_size,
+            start_sec=req.start_sec,
+            end_sec=req.end_sec,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
