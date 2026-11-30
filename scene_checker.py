@@ -54,20 +54,39 @@ def parse_prompt_blocks(txt_path: Path) -> list[tuple[str, str, str]]:
     return items
 
 
-def collect_expected_scenes(prompts_path: Path) -> list[tuple[str, str, str]]:
-    """Collect (tag, prompt_text, source_filename) from a .txt file or folder of .txt files."""
-    if not prompts_path.exists():
-        raise FileNotFoundError(f"Prompts path not found: {prompts_path}")
-    if prompts_path.is_file():
-        return parse_prompt_blocks(prompts_path)
+def collect_expected_scenes(prompts_paths: Path | str | list[Path | str]) -> list[tuple[str, str, str]]:
+    """Collect (tag, prompt_text, source_filename) from one or more .txt files or folders."""
+    raw_list = prompts_paths if isinstance(prompts_paths, list) else [prompts_paths]
+    resolved_inputs: list[Path] = []
+    seen: set[str] = set()
 
-    txt_files = sorted(
-        [p for p in prompts_path.iterdir() if p.is_file() and p.suffix.lower() == ".txt" and not p.name.upper().startswith("RETRY_")],
-        key=lambda p: p.name.lower(),
-    )
+    for entry in raw_list:
+        for part in str(entry).splitlines():
+            cleaned = part.strip().strip('"')
+            if not cleaned:
+                continue
+            p = Path(cleaned).resolve()
+            key = str(p).lower()
+            if key not in seen:
+                seen.add(key)
+                resolved_inputs.append(p)
+
+    if not resolved_inputs:
+        raise ValueError("At least one prompts .txt file or folder is required.")
+
     all_items: list[tuple[str, str, str]] = []
-    for tf in txt_files:
-        all_items.extend(parse_prompt_blocks(tf))
+    for p in resolved_inputs:
+        if not p.exists():
+            raise FileNotFoundError(f"Prompts path not found: {p}")
+        if p.is_file():
+            all_items.extend(parse_prompt_blocks(p))
+        else:
+            txt_files = sorted(
+                [f for f in p.iterdir() if f.is_file() and f.suffix.lower() == ".txt" and not f.name.upper().startswith("RETRY_")],
+                key=lambda f: f.name.lower(),
+            )
+            for tf in txt_files:
+                all_items.extend(parse_prompt_blocks(tf))
     return all_items
 
 
@@ -100,19 +119,25 @@ def _resolve_expected_ar(expected_ar: str, tag: str, source_file: str) -> str:
 
 
 def run_scene_check(
-    prompts_path: str,
-    images_dir: str,
+    prompts_path: str = "",
+    images_dir: str = "",
     expected_ar: str = "auto",
     min_kb: int = 30,
     check_duplicates: bool = True,
     output_dir: str | None = None,
+    prompts_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Run full scene audit and generate RETRY_scenes.txt if any scenes fail."""
-    p_path = Path(prompts_path).resolve()
+    """Run full scene audit across one or more prompt files and generate RETRY_scenes.txt."""
+    combined_prompts: list[str] = []
+    if prompts_paths:
+        combined_prompts.extend([p for p in prompts_paths if str(p).strip()])
+    if prompts_path and prompts_path.strip():
+        combined_prompts.append(prompts_path.strip())
+
     i_path = Path(images_dir).resolve()
     out_dir = Path(output_dir).resolve() if output_dir and output_dir.strip() else i_path
 
-    expected = collect_expected_scenes(p_path)
+    expected = collect_expected_scenes(combined_prompts)
     image_files = index_images(i_path)
     min_bytes = max(1, int(min_kb)) * 1024
 

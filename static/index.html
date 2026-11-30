@@ -455,35 +455,53 @@
       </div>
 
       <!-- Inputs Card -->
-      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-        <div class="md:col-span-4">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Prompts / Batches (.TXT or Folder)</label>
-          <input id="checker-prompts-path" type="text" placeholder="c:\video file\Story_4_Part_1\inputs\batches" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-        </div>
-        <div class="md:col-span-4">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folder</label>
-          <input id="checker-images-dir" type="text" placeholder="c:\video file\Story_4_Part_1\images" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-        </div>
-        <div class="md:col-span-2">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Aspect Ratio</label>
-          <select id="checker-ar" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none">
-            <option value="auto" selected>Auto (9:16 / 16:9)</option>
-            <option value="9:16">9:16 Vertical</option>
-            <option value="16:9">16:9 Horizontal</option>
-            <option value="any">Any</option>
-          </select>
-        </div>
-        <div class="md:col-span-2 flex items-center gap-3">
-          <div class="flex-1">
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Min KB</label>
-            <input id="checker-min-kb" type="number" min="1" max="5000" value="30" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
+      <div id="checker-dropzone" class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 space-y-4 transition">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div class="md:col-span-5">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-medium text-slate-300">Prompts / Scene Files (.TXT or Folder)</label>
+              <div class="flex items-center gap-2">
+                <label for="checker-file-input" class="text-[11px] font-medium text-amber-400 hover:text-amber-300 cursor-pointer">+ Upload .TXT Files</label>
+                <input id="checker-file-input" type="file" accept=".txt" multiple class="hidden" />
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <input id="checker-prompts-path" type="text" placeholder="Paste .txt file or folder path, or drop multiple .txt files..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-add-prompt-path" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
+            </div>
           </div>
-          <div class="pt-5 flex items-center gap-1.5" title="Check consecutive duplicates">
-            <button id="checker-dup-toggle" type="button" class="ember-toggle on" aria-pressed="true">
-              <span class="ember-toggle-knob"></span>
-            </button>
-            <span class="text-[11px] text-slate-400">Dup</span>
+          <div class="md:col-span-3">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folder</label>
+            <input id="checker-images-dir" type="text" placeholder="c:\video file\Story_4_Part_1\images" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
           </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Aspect Ratio</label>
+            <select id="checker-ar" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none">
+              <option value="auto" selected>Auto (9:16 / 16:9)</option>
+              <option value="9:16">9:16 Vertical</option>
+              <option value="16:9">16:9 Horizontal</option>
+              <option value="any">Any</option>
+            </select>
+          </div>
+          <div class="md:col-span-2 flex items-center gap-3">
+            <div class="flex-1">
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Min KB</label>
+              <input id="checker-min-kb" type="number" min="1" max="5000" value="30" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
+            </div>
+            <div class="pt-5 flex items-center gap-1.5" title="Check consecutive duplicates">
+              <button id="checker-dup-toggle" type="button" class="ember-toggle on" aria-pressed="true">
+                <span class="ember-toggle-knob"></span>
+              </button>
+              <span class="text-[11px] text-slate-400">Dup</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Added Prompt Files List -->
+        <div id="checker-files-bar" class="hidden pt-2 border-t border-[#1E2430] flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-slate-400 mr-1">Scene Files (<span id="checker-files-count">0</span>):</span>
+          <div id="checker-files-chips" class="flex flex-wrap items-center gap-2 flex-1"></div>
+          <button id="btn-clear-prompt-paths" type="button" class="text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer">Clear all</button>
         </div>
       </div>
 

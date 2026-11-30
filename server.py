@@ -113,7 +113,8 @@ class OpenFolderReq(BaseModel):
 
 
 class SceneCheckReq(BaseModel):
-    prompts_path: str
+    prompts_path: str = ""
+    prompts_paths: list[str] = []
     images_dir: str
     expected_ar: str = "auto"
     min_kb: int = 30
@@ -354,21 +355,40 @@ def api_queue_toggle_auto(req: QueueToggleAutoReq | None = None) -> dict[str, An
     return {"ok": True, "auto_start_next": val}
 
 
-# ---------------- Page 4: Scene Checker Endpoint ----------------
+# ---------------- Page 4: Scene Checker Endpoints ----------------
+@app.post("/api/checker/upload")
+async def api_checker_upload(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    checker_dir = UPLOAD_DIR / "checker"
+    checker_dir.mkdir(parents=True, exist_ok=True)
+    uploaded: list[dict[str, Any]] = []
+    for file in files:
+        safe_name = Path(file.filename or "prompts.txt").name
+        dest = checker_dir / safe_name
+        with dest.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        uploaded.append({
+            "filename": safe_name,
+            "path": str(dest.resolve()),
+            "size": dest.stat().st_size,
+        })
+    return {"ok": True, "files": uploaded}
+
+
 @app.post("/api/checker/run")
 async def api_checker_run(req: SceneCheckReq) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(
             run_scene_check,
             prompts_path=req.prompts_path,
+            prompts_paths=req.prompts_paths,
             images_dir=req.images_dir,
             expected_ar=req.expected_ar,
             min_kb=req.min_kb,
             check_duplicates=req.check_duplicates,
             output_dir=req.output_dir or None,
         )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

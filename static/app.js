@@ -34,6 +34,7 @@
     checker: {
       filter: 'all',
       checkDuplicates: true,
+      promptPaths: [],
       result: null,
     },
   };
@@ -1303,10 +1304,104 @@
     });
   }
 
+  function renderCheckerPromptChips() {
+    const bar = $('checker-files-bar');
+    const chips = $('checker-files-chips');
+    const countEl = $('checker-files-count');
+    const list = state.checker.promptPaths;
+    countEl.textContent = String(list.length);
+    if (list.length === 0) {
+      bar.classList.add('hidden');
+      chips.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    chips.innerHTML = '';
+    list.forEach((p, idx) => {
+      const label = p.split(/[\\/]/).filter(Boolean).pop() || p;
+      const chip = document.createElement('span');
+      chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs font-mono-num text-amber-300';
+      chip.title = p;
+      chip.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" data-idx="${idx}" class="text-amber-400/70 hover:text-rose-400 font-bold leading-none cursor-pointer">&times;</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        state.checker.promptPaths.splice(idx, 1);
+        renderCheckerPromptChips();
+      });
+      chips.appendChild(chip);
+    });
+  }
+
+  function addCheckerPromptPath(rawPath) {
+    const cleaned = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) return;
+    if (!state.checker.promptPaths.includes(cleaned)) {
+      state.checker.promptPaths.push(cleaned);
+      renderCheckerPromptChips();
+    }
+  }
+
+  async function uploadCheckerFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.txt'));
+    if (files.length === 0) {
+      showToast('Please select .txt prompt files', 'amber');
+      return;
+    }
+    const fd = new FormData();
+    files.forEach((f) => fd.append('files', f));
+    try {
+      const res = await fetch('/api/checker/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || 'Upload failed');
+      (data.files || []).forEach((f) => addCheckerPromptPath(f.path));
+      showToast(`Added ${data.files.length} prompt file(s)`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
   function initCheckerPage() {
     $('checker-dup-toggle').addEventListener('click', () => {
       state.checker.checkDuplicates = !state.checker.checkDuplicates;
       setToggleState($('checker-dup-toggle'), state.checker.checkDuplicates);
+    });
+
+    $('btn-add-prompt-path').addEventListener('click', () => {
+      const inp = $('checker-prompts-path');
+      addCheckerPromptPath(inp.value);
+      inp.value = '';
+    });
+
+    $('checker-prompts-path').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const inp = $('checker-prompts-path');
+        addCheckerPromptPath(inp.value);
+        inp.value = '';
+      }
+    });
+
+    $('btn-clear-prompt-paths').addEventListener('click', () => {
+      state.checker.promptPaths = [];
+      renderCheckerPromptChips();
+    });
+
+    $('checker-file-input').addEventListener('change', (e) => {
+      uploadCheckerFiles(e.target.files);
+      e.target.value = '';
+    });
+
+    const dz = $('checker-dropzone');
+    dz.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dz.classList.add('border-amber-500/60');
+    });
+    dz.addEventListener('dragleave', () => dz.classList.remove('border-amber-500/60'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('border-amber-500/60');
+      if (e.dataTransfer?.files?.length) {
+        uploadCheckerFiles(e.dataTransfer.files);
+      }
     });
 
     document.querySelectorAll('.chk-filter-btn').forEach((btn) => {
@@ -1323,10 +1418,14 @@
     });
 
     $('btn-run-checker').addEventListener('click', async () => {
-      const promptsPath = $('checker-prompts-path').value.trim();
+      const inp = $('checker-prompts-path');
+      if (inp.value.trim()) {
+        addCheckerPromptPath(inp.value);
+        inp.value = '';
+      }
       const imagesDir = $('checker-images-dir').value.trim();
-      if (!promptsPath || !imagesDir) {
-        showToast('Enter both Prompts/Batches path and Scene Images folder', 'amber');
+      if (state.checker.promptPaths.length === 0 || !imagesDir) {
+        showToast('Add at least one Prompts file/folder and a Scene Images folder', 'amber');
         return;
       }
       const btn = $('btn-run-checker');
@@ -1336,7 +1435,8 @@
         const res = await apiJson('/api/checker/run', {
           method: 'POST',
           body: JSON.stringify({
-            prompts_path: promptsPath,
+            prompts_path: '',
+            prompts_paths: state.checker.promptPaths,
             images_dir: imagesDir,
             expected_ar: $('checker-ar').value,
             min_kb: parseInt($('checker-min-kb').value || '30', 10),
