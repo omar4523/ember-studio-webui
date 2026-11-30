@@ -51,11 +51,15 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # ---------------- Pydantic Request Models ----------------
 class WhisperRunReq(BaseModel):
     audio_path: str
-    images_dir: str
+    images_dir: str = ""
+    images_dirs: list[str] = []
     prompt_path: str | None = ""
+    prompt_paths: list[str] = []
     output_dir: str | None = ""
     model_size: str = "small"
     no_shake: bool = False
+    sync_start: float = 0.0
+    sync_end: float | None = None
 
 
 class WhisperSaveReq(BaseModel):
@@ -169,21 +173,26 @@ async def api_whisper_upload(
 @app.post("/api/whisper/run")
 async def api_whisper_run(req: WhisperRunReq) -> dict[str, Any]:
     try:
-        engine.set_stage("WHISPER", project_name=Path(req.images_dir).name)
+        proj = Path(req.images_dir).name if req.images_dir else (Path(req.images_dirs[0]).name if req.images_dirs else "Whisper Project")
+        engine.set_stage("WHISPER", project_name=proj)
         result = await asyncio.to_thread(
             run_whisper_match,
             audio_path=req.audio_path,
             images_dir=req.images_dir,
+            images_dirs=req.images_dirs,
             prompt_path=req.prompt_path or None,
+            prompt_paths=req.prompt_paths,
             output_dir=req.output_dir or None,
             model_size=req.model_size,
             no_shake=req.no_shake,
+            sync_start=req.sync_start,
+            sync_end=req.sync_end,
         )
         _latest_whisper_state.clear()
         _latest_whisper_state.update(result)
         return result
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     finally:

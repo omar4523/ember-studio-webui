@@ -11,7 +11,8 @@ Ember Studio splits long-form narrated panel/scene video production into three d
 ### 1. Whisper Audio-to-Scene Matcher (`/whisper`)
 ![Whisper Audio-to-Scene Matcher](docs/images/page1_whisper.png)
 
-- **Inputs**: Load a voiceover audio file (`.mp3` / `.wav`), a folder of ordered scene images, and an optional script/prompts `.txt` file.
+- **Inputs**: Load a voiceover audio file (`.mp3` / `.wav`), **one or multiple** Scene Images folders, and **one or multiple** optional script/prompts `.txt` files (via multi-file upload, drag-and-drop, or `+ Add` path chips).
+- **Audio Sync Range**: Choose a custom `Start` → `End` time window (e.g., `02:00` → `08:30` or `Full Audio`) to slice and sync only the exact audio segment you need.
 - **Word-Level Alignment (`whisper_matcher.py`)**: Runs `faster-whisper` (`small` default, `medium` optional) with `word_timestamps=True` and `vad_filter=True` in an isolated child subprocess, then performs monotonic sequence alignment (`>= 2.0s` minimum scene duration, gap-free coverage from `0.00s` to exact audio end).
 - **Interactive Timeline**: Displays an amber-to-cyan audio waveform above scrollable scene thumbnails with click-to-adjust start timestamps and confidence badges (green `>= 75%`, amber `< 75%`).
 - **6 GB VRAM Safety**: Immediately unloads Whisper and clears CUDA cache (`del model; gc.collect(); torch.cuda.empty_cache()`) before any NVENC rendering begins. Automatically falls back to CPU (`int8`) if CUDA libraries (e.g., `cublas64_12.dll`) are unavailable.

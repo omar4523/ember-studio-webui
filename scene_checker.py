@@ -66,6 +66,8 @@ def collect_expected_scenes(prompts_paths: Path | str | list[Path | str]) -> lis
             if not cleaned:
                 continue
             p = Path(cleaned).resolve()
+            if not p.exists() and not p.suffix and p.with_suffix(".txt").exists():
+                p = p.with_suffix(".txt").resolve()
             key = str(p).lower()
             if key not in seen:
                 seen.add(key)
@@ -102,6 +104,8 @@ def index_images(images_dirs: Path | str | list[Path | str]) -> list[Path]:
             if not cleaned:
                 continue
             p = Path(cleaned).resolve()
+            if not p.exists() and not p.suffix and p.with_suffix(".txt").exists():
+                p = p.with_suffix(".txt").resolve()
             key = str(p).lower()
             if key not in seen_dirs:
                 seen_dirs.add(key)

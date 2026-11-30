@@ -169,7 +169,7 @@
           </span>
         </div>
 
-        <!-- Card 2: Scene Images Folder -->
+        <!-- Card 2: Scene Images Folder(s) -->
         <div id="dropzone-images" class="dropzone-card p-5 relative cursor-pointer flex flex-col items-center justify-center text-center min-h-[152px]">
           <div class="w-10 h-10 rounded-lg bg-[#0F131C] border border-[#1E2430] flex items-center justify-center mb-3 text-slate-400">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -178,11 +178,13 @@
               <path d="m9.5 13.5 2.5-2.5 2.5 2.5"></path>
             </svg>
           </div>
-          <div class="text-sm font-semibold text-white">Scene Images Folder</div>
-          <div id="images-card-sub" class="text-xs text-slate-400 mt-1">Enter folder path to scan panels</div>
-          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
-            <input id="input-images-dir" type="text" placeholder="c:\path\to\scenes_folder" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          <div class="text-sm font-semibold text-white">Scene Images Folders</div>
+          <div id="images-card-sub" class="text-xs text-slate-400 mt-1">Add 1 or more folders to scan panels</div>
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[270px]" onclick="event.stopPropagation()">
+            <input id="input-images-dir" type="text" placeholder="c:\path\to\scenes_folder" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+            <button id="btn-whisper-add-imgdir" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
           </div>
+          <div id="whisper-imgdirs-chips" class="mt-2 flex flex-wrap justify-center gap-1.5 w-full" onclick="event.stopPropagation()"></div>
           <span id="badge-images-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
           </span>
@@ -190,7 +192,7 @@
 
         <!-- Card 3: Prompts / Script (.TXT) -->
         <div id="dropzone-script" class="dropzone-card p-5 relative cursor-pointer flex flex-col items-center justify-center text-center min-h-[152px]">
-          <input type="file" id="file-input-script" accept=".txt,.md,.srt" class="hidden" />
+          <input type="file" id="file-input-script" accept=".txt,.md,.srt" multiple class="hidden" />
           <div class="w-10 h-10 rounded-lg bg-[#0F131C] border border-[#1E2430] flex items-center justify-center mb-3 text-slate-400">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -200,14 +202,34 @@
             </svg>
           </div>
           <div class="text-sm font-semibold text-white">Prompts / Script <span class="text-slate-400 font-normal">.TXT</span></div>
-          <div id="script-card-sub" class="text-xs text-slate-400 mt-1">Optional • Drag-and-drop or local path</div>
-          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
-            <input id="input-script-path" type="text" placeholder="Optional: c:\path\to\script.txt" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          <div id="script-card-sub" class="text-xs text-slate-400 mt-1">Optional • Drop or add multiple .txt files</div>
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[270px]" onclick="event.stopPropagation()">
+            <input id="input-script-path" type="text" placeholder="Optional: c:\path\to\script.txt" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+            <button id="btn-whisper-add-script" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
           </div>
+          <div id="whisper-scripts-chips" class="mt-2 flex flex-wrap justify-center gap-1.5 w-full" onclick="event.stopPropagation()"></div>
           <span id="badge-script-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
           </span>
         </div>
+      </div>
+
+      <!-- Audio Sync Time Range Bar -->
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="font-medium text-slate-300">Audio Sync Range:</span>
+          <label class="flex items-center gap-1.5 text-slate-400">
+            <span>Start</span>
+            <input id="whisper-sync-start" type="text" value="00:00.0" placeholder="00:00.0" class="w-24 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-md px-2 py-1 text-xs font-mono-num text-amber-300 text-center focus:outline-none" />
+          </label>
+          <span class="text-slate-600">→</span>
+          <label class="flex items-center gap-1.5 text-slate-400">
+            <span>End</span>
+            <input id="whisper-sync-end" type="text" value="" placeholder="Full Audio" class="w-24 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-md px-2 py-1 text-xs font-mono-num text-cyan-300 text-center placeholder-slate-600 focus:outline-none" />
+          </label>
+          <button id="btn-whisper-full-audio" type="button" class="px-2.5 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] text-slate-300 hover:text-white cursor-pointer">Full Audio</button>
+        </div>
+        <div class="text-[11px] text-slate-500">Format: <span class="font-mono-num text-slate-400">MM:SS</span> or seconds (e.g. <span class="font-mono-num text-slate-400">01:30</span>)</div>
       </div>
 
       <!-- Middle Timeline Strip: Waveform + Scrollable Scene Thumbnails -->

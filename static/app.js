@@ -8,7 +8,9 @@
     whisper: {
       audioPath: '',
       imagesDir: '',
+      imagesDirs: [],
       scriptPath: '',
+      scriptPaths: [],
       outputDir: '',
       timelinePath: '',
       audioDuration: 0,
@@ -175,8 +177,8 @@
   // ==================== PAGE 1: WHISPER SYNC ====================
   function updateWhisperCardStates() {
     const hasAudio = Boolean(state.whisper.audioPath.trim());
-    const hasImages = Boolean(state.whisper.imagesDir.trim());
-    const hasScript = Boolean(state.whisper.scriptPath.trim());
+    const hasImages = state.whisper.imagesDirs.length > 0 || Boolean(state.whisper.imagesDir.trim());
+    const hasScript = state.whisper.scriptPaths.length > 0 || Boolean(state.whisper.scriptPath.trim());
 
     $('dropzone-audio').classList.toggle('loaded', hasAudio);
     $('badge-audio-ok').classList.toggle('hidden', !hasAudio);
@@ -188,6 +190,54 @@
     $('badge-script-ok').classList.toggle('hidden', !hasScript);
 
     $('btn-lock-send').disabled = state.whisper.scenes.length === 0;
+  }
+
+  function renderWhisperChips(containerId, list, colorCls, onRemove) {
+    const box = $(containerId);
+    if (!box) return;
+    box.innerHTML = '';
+    list.forEach((p, idx) => {
+      const label = p.split(/[\\/]/).filter(Boolean).pop() || p;
+      const chip = document.createElement('span');
+      chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono-num ${colorCls}`;
+      chip.title = p;
+      chip.innerHTML = `<span class="truncate max-w-[110px]">${escapeHtml(label)}</span><button type="button" class="hover:text-rose-400 font-bold leading-none cursor-pointer">&times;</button>`;
+      chip.querySelector('button').addEventListener('click', () => onRemove(idx));
+      box.appendChild(chip);
+    });
+  }
+
+  function addWhisperImageDir(raw) {
+    const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) return;
+    if (!state.whisper.imagesDirs.includes(cleaned)) {
+      state.whisper.imagesDirs.push(cleaned);
+      state.whisper.imagesDir = state.whisper.imagesDirs[0];
+      renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', (idx) => {
+        state.whisper.imagesDirs.splice(idx, 1);
+        state.whisper.imagesDir = state.whisper.imagesDirs[0] || '';
+        renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', arguments.callee);
+        updateWhisperCardStates();
+      });
+      scanImagesFolder(cleaned);
+      updateWhisperCardStates();
+    }
+  }
+
+  function addWhisperScriptPath(raw) {
+    const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) return;
+    if (!state.whisper.scriptPaths.includes(cleaned)) {
+      state.whisper.scriptPaths.push(cleaned);
+      state.whisper.scriptPath = state.whisper.scriptPaths[0];
+      renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', (idx) => {
+        state.whisper.scriptPaths.splice(idx, 1);
+        state.whisper.scriptPath = state.whisper.scriptPaths[0] || '';
+        renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', arguments.callee);
+        updateWhisperCardStates();
+      });
+      updateWhisperCardStates();
+    }
   }
 
   async function uploadWhisperFile(file, kind) {
@@ -383,18 +433,29 @@
 
   async function runWhisperSync() {
     const audioPath = $('input-audio-path').value.trim();
-    const imagesDir = $('input-images-dir').value.trim();
-    const scriptPath = $('input-script-path').value.trim();
+    const imgInpVal = $('input-images-dir').value.trim();
+    if (imgInpVal) {
+      addWhisperImageDir(imgInpVal);
+      $('input-images-dir').value = '';
+    }
+    const scriptInpVal = $('input-script-path').value.trim();
+    if (scriptInpVal) {
+      addWhisperScriptPath(scriptInpVal);
+      $('input-script-path').value = '';
+    }
     const modelSize = $('whisper-model-select').value;
+    const syncStartVal = parseTimestampInput($('whisper-sync-start').value);
+    const syncEndRaw = $('whisper-sync-end').value.trim();
+    const syncEndVal = syncEndRaw ? parseTimestampInput(syncEndRaw) : null;
 
-    if (!audioPath || !imagesDir) {
-      showToast('Please provide both Voiceover Audio and Scene Images Folder.', 'amber');
+    if (!audioPath || state.whisper.imagesDirs.length === 0) {
+      showToast('Please provide Voiceover Audio and at least one Scene Images Folder.', 'amber');
       return;
     }
 
     state.whisper.audioPath = audioPath;
-    state.whisper.imagesDir = imagesDir;
-    state.whisper.scriptPath = scriptPath;
+    state.whisper.imagesDir = state.whisper.imagesDirs[0];
+    state.whisper.scriptPath = state.whisper.scriptPaths[0] || '';
     state.whisper.running = true;
 
     const btn = $('btn-run-whisper');
@@ -409,11 +470,15 @@
         method: 'POST',
         body: JSON.stringify({
           audio_path: audioPath,
-          images_dir: imagesDir,
-          prompt_path: scriptPath,
+          images_dir: state.whisper.imagesDirs[0],
+          images_dirs: state.whisper.imagesDirs,
+          prompt_path: state.whisper.scriptPaths[0] || '',
+          prompt_paths: state.whisper.scriptPaths,
           output_dir: state.whisper.outputDir || '',
           model_size: modelSize,
           no_shake: false,
+          sync_start: syncStartVal ?? 0.0,
+          sync_end: syncEndVal,
         }),
       });
 
@@ -508,22 +573,23 @@
       }
     });
 
-    // Script Dropzone
+    // Script Dropzone (supports multiple .txt files)
     const dzScript = $('dropzone-script');
     const fileScript = $('file-input-script');
     dzScript.addEventListener('click', () => fileScript.click());
     fileScript.addEventListener('change', async (e) => {
       if (!e.target.files.length) return;
-      try {
-        const res = await uploadWhisperFile(e.target.files[0], 'script');
-        state.whisper.scriptPath = res.path;
-        $('input-script-path').value = res.path;
-        $('script-card-sub').textContent = res.filename;
-        updateWhisperCardStates();
-        showToast(`Loaded script: ${res.filename}`, 'success');
-      } catch (err) {
-        showToast(err.message, 'error');
+      for (const f of Array.from(e.target.files)) {
+        try {
+          const res = await uploadWhisperFile(f, 'script');
+          addWhisperScriptPath(res.path);
+          $('script-card-sub').textContent = `${state.whisper.scriptPaths.length} script file(s) added`;
+          showToast(`Loaded script: ${res.filename}`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
       }
+      e.target.value = '';
     });
 
     // Drag & drop visual + file handling
@@ -539,25 +605,59 @@
       el.addEventListener('drop', async (e) => {
         e.preventDefault();
         el.classList.remove('drag-over');
-        const f = e.dataTransfer?.files?.[0];
-        if (!f) return;
-        try {
-          const res = await uploadWhisperFile(f, kind);
-          if (kind === 'audio') {
-            state.whisper.audioPath = res.path;
-            state.whisper.audioDuration = res.duration || 0;
-          } else {
-            state.whisper.scriptPath = res.path;
+        const files = Array.from(e.dataTransfer?.files || []);
+        if (files.length === 0) return;
+        for (const f of files) {
+          try {
+            const res = await uploadWhisperFile(f, kind);
+            if (kind === 'audio') {
+              state.whisper.audioPath = res.path;
+              state.whisper.audioDuration = res.duration || 0;
+              $(input).value = res.path;
+              $(sub).textContent = res.filename;
+              break;
+            } else {
+              addWhisperScriptPath(res.path);
+              $(sub).textContent = `${state.whisper.scriptPaths.length} script file(s) added`;
+            }
+            updateWhisperCardStates();
+            updateWhisperSummaryBar();
+            showToast(`Uploaded ${res.filename}`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
           }
-          $(input).value = res.path;
-          $(sub).textContent = res.filename;
-          updateWhisperCardStates();
-          updateWhisperSummaryBar();
-          showToast(`Uploaded ${res.filename}`, 'success');
-        } catch (err) {
-          showToast(err.message, 'error');
         }
       });
+    });
+
+    // Multi-folder / multi-script + Add buttons & Enter key
+    $('btn-whisper-add-imgdir').addEventListener('click', () => {
+      const inp = $('input-images-dir');
+      addWhisperImageDir(inp.value);
+      inp.value = '';
+    });
+    $('input-images-dir').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addWhisperImageDir(e.target.value);
+        e.target.value = '';
+      }
+    });
+    $('btn-whisper-add-script').addEventListener('click', () => {
+      const inp = $('input-script-path');
+      addWhisperScriptPath(inp.value);
+      inp.value = '';
+    });
+    $('input-script-path').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addWhisperScriptPath(e.target.value);
+        e.target.value = '';
+      }
+    });
+    $('btn-whisper-full-audio').addEventListener('click', () => {
+      $('whisper-sync-start').value = '00:00.0';
+      $('whisper-sync-end').value = '';
     });
 
     // Direct path inputs
@@ -571,7 +671,7 @@
     });
     $('input-images-dir').addEventListener('change', (e) => {
       state.whisper.imagesDir = e.target.value.trim();
-      scanImagesFolder(state.whisper.imagesDir);
+      if (state.whisper.imagesDir) scanImagesFolder(state.whisper.imagesDir);
     });
     $('input-images-dir').addEventListener('input', (e) => {
       state.whisper.imagesDir = e.target.value.trim();

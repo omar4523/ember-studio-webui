@@ -96,35 +96,74 @@ def compute_waveform(audio_path: Path, num_bars: int = 120) -> list[float]:
         return [0.25] * num_bars
 
 
-def discover_images(images_dir: Path) -> list[Path]:
-    """Return naturally sorted scene image files in images_dir."""
-    if not images_dir.exists() or not images_dir.is_dir():
-        raise FileNotFoundError(f"Images folder not found: {images_dir}")
-    imgs = [
-        p for p in images_dir.iterdir()
-        if p.is_file() and p.suffix.lower() in IMAGE_EXTS
-    ]
-    imgs.sort(key=_natural_key)
-    if not imgs:
-        raise ValueError(f"No scene images (.jpg/.png/.webp) found in {images_dir}")
-    return imgs
+def discover_images(images_dirs: Path | str | list[Path | str]) -> list[Path]:
+    """Return sorted scene image files across one or more folders."""
+    raw_list = images_dirs if isinstance(images_dirs, list) else [images_dirs]
+    dirs: list[Path] = []
+    seen_dirs: set[str] = set()
+    for entry in raw_list:
+        for part in str(entry).splitlines():
+            cleaned = part.strip().strip('"')
+            if not cleaned:
+                continue
+            p = Path(cleaned).resolve()
+            key = str(p).lower()
+            if key not in seen_dirs:
+                seen_dirs.add(key)
+                dirs.append(p)
+
+    if not dirs:
+        raise ValueError("At least one Scene Images folder is required.")
+
+    all_imgs: list[Path] = []
+    seen_files: set[str] = set()
+    for d in dirs:
+        if not d.exists() or not d.is_dir():
+            raise FileNotFoundError(f"Images folder not found: {d}")
+        folder_imgs = [
+            p for p in d.iterdir()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+        ]
+        folder_imgs.sort(key=_natural_key)
+        for p in folder_imgs:
+            fkey = str(p.resolve()).lower()
+            if fkey not in seen_files:
+                seen_files.add(fkey)
+                all_imgs.append(p)
+
+    if not all_imgs:
+        raise ValueError("No scene images (.jpg/.png/.webp) found in the selected folder(s).")
+    return all_imgs
 
 
-def _parse_prompt_blocks(prompt_path: Path | None, num_scenes: int) -> list[dict[str, Any]]:
-    """Parse optional prompt/script .txt into per-scene metadata."""
+def _parse_prompt_blocks(prompt_paths: Path | str | list[Path | str] | None, num_scenes: int) -> list[dict[str, Any]]:
+    """Parse one or more optional prompt/script .txt files into per-scene metadata."""
     empty = [{"quotes": [], "quote_words": set(), "body_words": set(), "raw_shake": False} for _ in range(num_scenes)]
-    if not prompt_path or not prompt_path.exists() or not prompt_path.is_file():
+    if not prompt_paths:
         return empty
 
-    raw = prompt_path.read_text(encoding="utf-8", errors="ignore").strip()
-    if not raw:
-        return empty
+    raw_list = prompt_paths if isinstance(prompt_paths, list) else [prompt_paths]
+    blocks: list[str] = []
+    for entry in raw_list:
+        for part in str(entry).splitlines():
+            cleaned = part.strip().strip('"')
+            if not cleaned:
+                continue
+            pp = Path(cleaned).resolve()
+            if not pp.exists() or not pp.is_file():
+                continue
+            raw = pp.read_text(encoding="utf-8", errors="ignore").strip()
+            if not raw:
+                continue
+            file_blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
+            if len(file_blocks) < 2:
+                lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+                if len(lines) >= len(file_blocks):
+                    file_blocks = lines
+            blocks.extend(file_blocks)
 
-    blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
-    if len(blocks) < max(2, num_scenes // 3):
-        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-        if len(lines) >= len(blocks):
-            blocks = lines
+    if not blocks:
+        return empty
 
     parsed: list[dict[str, Any]] = []
     for idx in range(num_scenes):
@@ -403,41 +442,104 @@ def _align_scenes_monotonic(
     return timeline
 
 
+def _extract_audio_slice(audio_p: Path, start_sec: float, end_sec: float) -> Path:
+    """Slice [start_sec, end_sec] into a temporary 16kHz mono WAV for fast Whisper sync."""
+    fd, tmp_name = tempfile.mkstemp(suffix=".wav", prefix="ember_slice_")
+    os.close(fd)
+    tmp_wav = Path(tmp_name)
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{start_sec:.3f}",
+        "-to", f"{end_sec:.3f}",
+        "-i", str(audio_p),
+        "-ar", "16000", "-ac", "1",
+        str(tmp_wav),
+    ]
+    subprocess.run(cmd, check=True)
+    return tmp_wav
+
+
 def run_whisper_match(
     audio_path: str | Path,
-    images_dir: str | Path,
+    images_dir: str | Path = "",
     prompt_path: str | Path | None = None,
     output_dir: str | Path | None = None,
     model_size: str = "small",
     no_shake: bool = False,
+    images_dirs: list[str | Path] | None = None,
+    prompt_paths: list[str | Path] | None = None,
+    sync_start: float = 0.0,
+    sync_end: float | None = None,
 ) -> dict[str, Any]:
     """Run faster-whisper alignment, free VRAM, and write matched_timeline.json."""
     audio_p = Path(audio_path).resolve()
-    images_p = Path(images_dir).resolve()
-    prompt_p = Path(prompt_path).resolve() if prompt_path and str(prompt_path).strip() else None
-
     if not audio_p.exists() or not audio_p.is_file():
         raise FileNotFoundError(f"Audio file not found: {audio_p}")
 
-    out_p = Path(output_dir).resolve() if output_dir and str(output_dir).strip() else images_p.parent
+    combined_img_dirs: list[str | Path] = []
+    if images_dirs:
+        combined_img_dirs.extend([d for d in images_dirs if str(d).strip()])
+    if images_dir and str(images_dir).strip():
+        combined_img_dirs.append(images_dir)
+    if not combined_img_dirs:
+        raise ValueError("At least one Scene Images folder is required.")
+
+    combined_prompt_paths: list[str | Path] = []
+    if prompt_paths:
+        combined_prompt_paths.extend([p for p in prompt_paths if str(p).strip()])
+    if prompt_path and str(prompt_path).strip():
+        combined_prompt_paths.append(prompt_path)
+
+    first_img_p = Path(str(combined_img_dirs[0]).strip().strip('"')).resolve()
+    out_p = Path(output_dir).resolve() if output_dir and str(output_dir).strip() else first_img_p.parent
     out_p.mkdir(parents=True, exist_ok=True)
     timeline_file = out_p / "matched_timeline.json"
 
-    audio_dur = probe_audio_duration(audio_p)
-    images = discover_images(images_p)
-    prompts = _parse_prompt_blocks(prompt_p, len(images))
-    whisper_segs, whisper_words, vram_released = _transcribe_with_faster_whisper(
-        audio_p, model_size=model_size
+    total_audio_dur = probe_audio_duration(audio_p)
+    win_start = max(0.0, float(sync_start or 0.0))
+    win_end = (
+        total_audio_dur
+        if (sync_end is None or float(sync_end) <= 0 or float(sync_end) > total_audio_dur)
+        else float(sync_end)
     )
+    if win_end <= win_start:
+        raise ValueError(f"Audio sync end ({win_end:.2f}s) must be greater than start ({win_start:.2f}s).")
+    win_dur = win_end - win_start
+    is_sliced = win_start > 0.01 or win_end < (total_audio_dur - 0.01)
+
+    images = discover_images(combined_img_dirs)
+    prompts = _parse_prompt_blocks(combined_prompt_paths or None, len(images))
+
+    tmp_slice: Path | None = None
+    try:
+        transcribe_target = audio_p
+        if is_sliced:
+            tmp_slice = _extract_audio_slice(audio_p, win_start, win_end)
+            transcribe_target = tmp_slice
+        whisper_segs, whisper_words, vram_released = _transcribe_with_faster_whisper(
+            transcribe_target, model_size=model_size
+        )
+    finally:
+        if tmp_slice and tmp_slice.exists():
+            try:
+                tmp_slice.unlink()
+            except Exception:
+                pass
 
     scenes = _align_scenes_monotonic(
         images=images,
         prompts=prompts,
         whisper_segs=whisper_segs,
         whisper_words=whisper_words,
-        audio_dur=audio_dur,
+        audio_dur=win_dur,
         no_shake=no_shake,
     )
+
+    if win_start > 0.0:
+        for s in scenes:
+            s["start"] = round(s["start"] + win_start, 3)
+            s["end"] = round(s["end"] + win_start, 3)
+            s["duration"] = round(s["end"] - s["start"], 3)
 
     timeline_file.write_text(json.dumps(scenes, indent=2), encoding="utf-8")
     waveform = compute_waveform(audio_p, num_bars=120)
@@ -449,8 +551,11 @@ def run_whisper_match(
         "ok": True,
         "timeline_path": str(timeline_file),
         "audio_path": str(audio_p),
-        "images_dir": str(images_p),
-        "audio_duration": round(audio_dur, 3),
+        "images_dir": str(first_img_p),
+        "images_dirs": [str(Path(str(d).strip().strip('"')).resolve()) for d in combined_img_dirs],
+        "audio_duration": round(total_audio_dur, 3),
+        "sync_start": round(win_start, 3),
+        "sync_end": round(win_end, 3),
         "total_scenes": len(scenes),
         "match_accuracy": match_accuracy,
         "vram_released": vram_released,
