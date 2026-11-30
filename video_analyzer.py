@@ -155,9 +155,10 @@ def detect_scene_cuts(
     hist_d1[1:] = 0.5 * np.sum(np.abs(hists[1:] - hists[:-1]), axis=1)
     hist_d2[2:] = 0.5 * np.sum(np.abs(hists[2:] - hists[:-2]), axis=1)
 
+    # Weight histogram higher than block-layout so vertical pan/slide within one page doesn't false-trigger
     score = np.maximum(
-        0.65 * block_d1 + 0.55 * hist_d1,
-        0.55 * block_d2 + 0.45 * hist_d2,
+        0.45 * block_d1 + 0.70 * hist_d1,
+        0.40 * block_d2 + 0.60 * hist_d2,
     )
 
     base_floor = max(0.05, float(threshold) * 0.48)
@@ -372,21 +373,56 @@ def run_video_analysis(
     # Stage 3: Parallel thumbnail extraction (6 workers)
     report_prog(f"Stage 3/4: Extracting thumbnails (0/{total_cuts})...", 62.0)
 
+    def _extract_frame(ts: float, out_jpg: Path) -> None:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-ss", f"{ts:.3f}",
+                "-i", str(video_p),
+                "-frames:v", "1", "-vf", "scale=480:-1", "-q:v", "4",
+                str(out_jpg),
+            ],
+            check=False,
+        )
+
     def _extract_one(i: int) -> Path:
         st, en = cuts[i], cuts[i + 1]
-        mid_t = min(max(0.0, st + (en - st) * 0.35), max(0.0, dur - 0.1))
+        sd = en - st
         thumb_p = thumbs_dir / f"scene_{i + 1:04d}.jpg"
         if not thumb_p.exists():
-            subprocess.run(
-                [
-                    "ffmpeg", "-y", "-v", "error",
-                    "-ss", f"{mid_t:.3f}",
-                    "-i", str(video_p),
-                    "-frames:v", "1", "-vf", "scale=480:-1", "-q:v", "4",
-                    str(thumb_p),
-                ],
-                check=False,
-            )
+            t_early = min(max(0.0, st + sd * 0.15), max(0.0, dur - 0.1))
+            t_late = min(max(0.0, st + sd * 0.85), max(0.0, dur - 0.1))
+            if sd >= 2.5 and (t_late - t_early) >= 1.2:
+                tmp_a = thumbs_dir / f"_tmp_{i + 1:04d}_a.jpg"
+                tmp_b = thumbs_dir / f"_tmp_{i + 1:04d}_b.jpg"
+                _extract_frame(t_early, tmp_a)
+                _extract_frame(t_late, tmp_b)
+                if tmp_a.exists() and tmp_b.exists():
+                    try:
+                        with Image.open(tmp_a) as ia, Image.open(tmp_b) as ib:
+                            a_rgb = ia.convert("RGB")
+                            b_rgb = ib.convert("RGB")
+                            arr_a = np.asarray(a_rgb.resize((160, 90)), dtype=np.float32)
+                            arr_b = np.asarray(b_rgb.resize((160, 90)), dtype=np.float32)
+                            slide_diff = float(np.mean(np.abs(arr_a - arr_b)))
+                            if slide_diff > 12.0:
+                                # Scene slid/panned: stitch Start (left) + End (right) so full scene is visible
+                                w, h = a_rgb.size
+                                comp = Image.new("RGB", (w, h), (11, 14, 20))
+                                half_w = w // 2
+                                comp.paste(a_rgb.resize((half_w - 1, h), Image.Resampling.BILINEAR), (0, 0))
+                                comp.paste(b_rgb.resize((w - half_w - 1, h), Image.Resampling.BILINEAR), (half_w + 1, 0))
+                                comp.save(thumb_p, "JPEG", quality=85)
+                            else:
+                                a_rgb.save(thumb_p, "JPEG", quality=85)
+                    finally:
+                        tmp_a.unlink(missing_ok=True)
+                        tmp_b.unlink(missing_ok=True)
+                else:
+                    tmp_a.unlink(missing_ok=True)
+                    tmp_b.unlink(missing_ok=True)
+            if not thumb_p.exists():
+                _extract_frame(min(max(0.0, st + sd * 0.35), max(0.0, dur - 0.1)), thumb_p)
         return thumb_p
 
     thumb_paths: dict[int, Path] = {}
