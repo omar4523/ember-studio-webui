@@ -1843,34 +1843,37 @@
       showToast('Cleared analyzer for a new video', 'info');
     });
 
-    // Video File Browser Modal
+    // Shared File / Folder Browser Modal
     let browseParentPath = '';
+    let browseCurrentDir = '';
+    let browseOpts = { kind: 'video', allowFolderSelect: false, onSelect: null };
+
     const loadBrowseDir = async (dirPath) => {
       const listEl = $('browse-entries-list');
       listEl.innerHTML = '<div class="p-4 text-xs text-slate-400">Loading...</div>';
       try {
-        const data = await apiJson(`/api/browse?path=${encodeURIComponent(dirPath || '')}&kind=video`);
-        $('browse-current-path').textContent = data.path || '';
+        const data = await apiJson(`/api/browse?path=${encodeURIComponent(dirPath || '')}&kind=${encodeURIComponent(browseOpts.kind || 'all')}`);
+        browseCurrentDir = data.path || '';
+        $('browse-current-path').textContent = browseCurrentDir;
         browseParentPath = data.parent || '';
         listEl.innerHTML = '';
         if (!data.entries || data.entries.length === 0) {
-          listEl.innerHTML = '<div class="p-4 text-xs text-slate-500">No folders or video files here.</div>';
+          listEl.innerHTML = '<div class="p-4 text-xs text-slate-500">No matching files or folders here.</div>';
           return;
         }
         data.entries.forEach((ent) => {
           const row = document.createElement('button');
           row.type = 'button';
           row.className = 'w-full text-left px-3 py-2 rounded-lg hover:bg-[#131823] border border-transparent hover:border-[#283142] flex items-center justify-between gap-3 text-xs cursor-pointer';
-          const icon = ent.is_dir ? '📁' : '🎬';
-          const sizeTxt = ent.is_dir ? 'Folder' : `${(ent.size / (1024 * 1024)).toFixed(1)} MB`;
+          const icon = ent.is_dir ? '📁' : (browseOpts.kind === 'video' ? '🎬' : '📄');
+          const sizeTxt = ent.is_dir ? 'Folder' : `${(ent.size / 1024).toFixed(1)} KB`;
           row.innerHTML = `<span class="flex items-center gap-2.5 min-w-0"><span class="shrink-0">${icon}</span><span class="truncate text-slate-200 font-mono-num">${escapeHtml(ent.name)}</span></span><span class="text-[11px] text-slate-500 font-mono-num shrink-0">${sizeTxt}</span>`;
           row.addEventListener('click', () => {
             if (ent.is_dir) {
               loadBrowseDir(ent.path);
-            } else {
-              $('analyze-video-path').value = ent.path;
+            } else if (browseOpts.onSelect) {
+              browseOpts.onSelect(ent.path, ent.name, false);
               $('modal-browse-video').classList.add('hidden');
-              showToast(`Selected: ${ent.name}`, 'success');
             }
           });
           listEl.appendChild(row);
@@ -1880,9 +1883,32 @@
       }
     };
 
-    $('btn-browse-video').addEventListener('click', () => {
+    window._openStudioBrowser = (opts) => {
+      browseOpts = opts;
+      $('browse-modal-title').textContent = opts.title || 'Browse Files';
+      $('btn-browse-select-folder').classList.toggle('hidden', !opts.allowFolderSelect);
       $('modal-browse-video').classList.remove('hidden');
-      loadBrowseDir($('analyze-video-path').value.trim() || '');
+      loadBrowseDir(opts.initialPath || '');
+    };
+
+    $('btn-browse-select-folder').addEventListener('click', () => {
+      if (browseCurrentDir && browseOpts.onSelect) {
+        browseOpts.onSelect(browseCurrentDir, browseCurrentDir.split(/[\\/]/).pop(), true);
+        $('modal-browse-video').classList.add('hidden');
+      }
+    });
+
+    $('btn-browse-video').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Reference / Story Video',
+        kind: 'video',
+        allowFolderSelect: false,
+        initialPath: $('analyze-video-path').value.trim(),
+        onSelect: (p, name) => {
+          $('analyze-video-path').value = p;
+          showToast(`Selected: ${name}`, 'success');
+        },
+      });
     });
     $('btn-close-browse').addEventListener('click', () => $('modal-browse-video').classList.add('hidden'));
     $('btn-browse-up').addEventListener('click', () => {
@@ -2121,6 +2147,10 @@
     const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
     if (!cleaned || state.arrange.imageDirs.includes(cleaned)) return;
     state.arrange.imageDirs.push(cleaned);
+    if (!$('arrange-output-dir').value.trim()) {
+      const parent = cleaned.replace(/[\\/][^\\/]+$/, '');
+      if (parent) $('arrange-output-dir').value = `${parent}\\arranged_scenes`;
+    }
     renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', (i) => {
       state.arrange.imageDirs.splice(i, 1);
       renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', arguments.callee);
@@ -2165,6 +2195,65 @@
     $('arrange-copy-toggle').addEventListener('click', () => {
       state.arrange.copyMode = !state.arrange.copyMode;
       setToggleState($('arrange-copy-toggle'), state.arrange.copyMode);
+    });
+
+    $('btn-arr-browse-prompts').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Prompt .TXT File or Folder',
+        kind: 'txt',
+        allowFolderSelect: true,
+        initialPath: $('arrange-prompts-path').value.trim(),
+        onSelect: (p, name) => {
+          addArrangePrompt(p);
+          showToast(`Added prompt source: ${name}`, 'success');
+        },
+      });
+    });
+
+    $('btn-arr-browse-imgdir').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Scene Images Folder (Click "Use This Folder")',
+        kind: 'images',
+        allowFolderSelect: true,
+        initialPath: $('arrange-images-dir').value.trim(),
+        onSelect: (p, name) => {
+          addArrangeImageDir(p);
+          showToast(`Added image folder: ${name}`, 'success');
+        },
+      });
+    });
+
+    $('btn-arr-browse-out').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Output Folder (Click "Use This Folder")',
+        kind: 'all',
+        allowFolderSelect: true,
+        initialPath: $('arrange-output-dir').value.trim(),
+        onSelect: (p) => {
+          $('arrange-output-dir').value = p;
+        },
+      });
+    });
+
+    const arrDz = $('arrange-dropzone');
+    arrDz.addEventListener('dragover', (e) => { e.preventDefault(); arrDz.classList.add('border-amber-500/60'); });
+    arrDz.addEventListener('dragleave', () => arrDz.classList.remove('border-amber-500/60'));
+    arrDz.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      arrDz.classList.remove('border-amber-500/60');
+      const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.name.toLowerCase().endsWith('.txt'));
+      if (!files.length) return;
+      const fd = new FormData();
+      files.forEach((f) => fd.append('files', f));
+      try {
+        const res = await fetch('/api/checker/upload', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.detail || 'Upload failed');
+        (data.files || []).forEach((f) => addArrangePrompt(f.path));
+        showToast(`Added ${data.files.length} prompt file(s)`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     });
 
     $('btn-arr-add-prompt').addEventListener('click', () => {

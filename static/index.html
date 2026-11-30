@@ -769,16 +769,18 @@
               <label for="arrange-file-input" class="text-[11px] font-medium text-amber-400 hover:text-amber-300 cursor-pointer">+ Upload .TXT</label>
               <input id="arrange-file-input" type="file" accept=".txt" multiple class="hidden" />
             </div>
-            <div class="flex gap-2">
-              <input id="arrange-prompts-path" type="text" placeholder="Paste .txt file or folder path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-              <button id="btn-arr-add-prompt" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
+            <div class="flex gap-1.5">
+              <input id="arrange-prompts-path" type="text" placeholder="Browse, drop, or paste .txt path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-arr-browse-prompts" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+              <button id="btn-arr-add-prompt" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
             </div>
           </div>
           <div class="md:col-span-4">
             <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folders (1 or more)</label>
-            <div class="flex gap-2">
-              <input id="arrange-images-dir" type="text" placeholder="Paste images folder path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-              <button id="btn-arr-add-imgdir" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
+            <div class="flex gap-1.5">
+              <input id="arrange-images-dir" type="text" placeholder="Browse or paste images folder..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-arr-browse-imgdir" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+              <button id="btn-arr-add-imgdir" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
             </div>
           </div>
           <div class="md:col-span-2">
@@ -797,8 +799,11 @@
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Output Arranged Folder <span class="text-slate-500">(Optional — defaults to arranged_scenes)</span></label>
-          <input id="arrange-output-dir" type="text" placeholder="c:\video file\arranged_scenes" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Output Arranged Folder <span class="text-slate-500">(Optional — auto-fills arranged_scenes)</span></label>
+          <div class="flex gap-2">
+            <input id="arrange-output-dir" type="text" placeholder="c:\video file\arranged_scenes" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-arr-browse-out" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+          </div>
         </div>
 
         <div id="arrange-files-bar" class="hidden pt-2 border-t border-[#1E2430] flex flex-wrap items-center gap-2">
@@ -899,10 +904,11 @@
     <div class="bg-[#0F131C] border border-[#1E2430] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
       <div class="px-5 py-3.5 border-b border-[#1E2430] flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <h2 class="text-sm font-semibold text-white">Choose Reference / Story Video</h2>
+          <h2 id="browse-modal-title" class="text-sm font-semibold text-white">Choose Reference / Story Video</h2>
           <div id="browse-current-path" class="text-[11px] font-mono-num text-slate-400 truncate mt-0.5">c:\video file</div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-browse-select-folder" type="button" class="hidden px-3 py-1 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] text-xs font-semibold cursor-pointer">Use This Folder</button>
           <button id="btn-browse-up" type="button" class="px-2.5 py-1 rounded-lg bg-[#131823] hover:bg-[#1E2430] border border-[#283142] text-xs text-slate-300 cursor-pointer">Up</button>
           <button id="btn-close-browse" type="button" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
         </div>
