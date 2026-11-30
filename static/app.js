@@ -1760,14 +1760,18 @@
 
     let analyzePollTimer = null;
 
-    const setAnalyzeRunningUI = (running) => {
+    const setAnalyzeRunningUI = (running, keepCard = false) => {
       const btn = $('btn-run-analyze');
       const stopBtn = $('btn-stop-analyze');
       const card = $('analyze-progress-card');
       btn.disabled = running;
       btn.textContent = running ? 'Analyzing...' : 'Analyze Video';
       stopBtn.classList.toggle('hidden', !running);
-      if (running) card.classList.remove('hidden');
+      if (running || keepCard) {
+        card.classList.remove('hidden');
+      } else {
+        card.classList.add('hidden');
+      }
     };
 
     const pollAnalyzeStatus = async () => {
@@ -1781,7 +1785,7 @@
         if (st.status === 'COMPLETED' && st.result) {
           clearInterval(analyzePollTimer);
           analyzePollTimer = null;
-          setAnalyzeRunningUI(false);
+          setAnalyzeRunningUI(false, true);
           state.analyze.result = st.result;
           renderAnalyzeResults();
           showToast(`Analyzed ${st.result.total_scenes} scenes (${st.result.fight_scenes} FIGHT, ${st.result.calm_scenes} CALM)`, 'success');
