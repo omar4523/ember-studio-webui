@@ -209,6 +209,26 @@ def _classify_pacing(dur: float, avg_dur: float) -> str:
     return "NORMAL"
 
 
+def _wrap_text(text: str, max_chars: int = 46, max_lines: int = 2) -> list[str]:
+    words = text.split()
+    lines: list[str] = []
+    cur = ""
+    for w in words:
+        if len(cur) + len(w) + (1 if cur else 0) <= max_chars:
+            cur = f"{cur} {w}".strip()
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines:
+                break
+    if cur and len(lines) < max_lines:
+        lines.append(cur)
+    if len(lines) == max_lines and len(" ".join(words)) > sum(len(l) for l in lines) + max_lines - 1:
+        lines[-1] = lines[-1][: max(0, max_chars - 3)].rstrip() + "..."
+    return lines
+
+
 def _build_master_grids(
     scenes: list[dict[str, Any]],
     out_p: Path,
@@ -217,14 +237,16 @@ def _build_master_grids(
     tw: int = 320,
     th: int = 180,
 ) -> list[str]:
-    """Build contact-sheet grid images (up to 50 scenes per sheet to stay memory-safe)."""
+    """Build contact-sheet grid images (up to 50 scenes per sheet) with audio text captions."""
     if not scenes:
         return []
+    cap_h = 38
+    cell_h = th + cap_h
     grid_paths: list[str] = []
     for gi in range(0, len(scenes), per_grid):
         chunk = scenes[gi : gi + per_grid]
         rows = (len(chunk) + cols - 1) // cols
-        sheet = Image.new("RGB", (cols * tw, rows * th), (11, 14, 20))
+        sheet = Image.new("RGB", (cols * tw, rows * cell_h), (11, 14, 20))
         draw = ImageDraw.Draw(sheet)
 
         for idx, sc in enumerate(chunk):
@@ -232,7 +254,7 @@ def _build_master_grids(
             if not tp.exists():
                 continue
             r, c = divmod(idx, cols)
-            x0, y0 = c * tw, r * th
+            x0, y0 = c * tw, r * cell_h
             with Image.open(tp) as im:
                 sheet.paste(im.convert("RGB").resize((tw - 4, th - 4), Image.Resampling.BILINEAR), (x0 + 2, y0 + 2))
 
@@ -242,6 +264,16 @@ def _build_master_grids(
             label = f"#{sc['index']:02d} {fmt_ts(sc['start'])} [{pacing}]"
             draw.rectangle([x0 + 6, y0 + 6, x0 + 6 + len(label) * 7 + 10, y0 + 26], fill=badge_bg)
             draw.text((x0 + 11, y0 + 10), label, fill=badge_fg)
+
+            # Dark caption strip below thumbnail with spoken story audio
+            draw.rectangle([x0 + 2, y0 + th - 2, x0 + tw - 2, y0 + cell_h - 2], fill=(15, 19, 28))
+            spoken = (sc.get("transcript") or "").strip()
+            if spoken:
+                lines = _wrap_text(spoken, max_chars=48, max_lines=2)
+                for li, ln in enumerate(lines):
+                    draw.text((x0 + 8, y0 + th + 3 + li * 15), ln, fill=(226, 232, 240))
+            else:
+                draw.text((x0 + 8, y0 + th + 10), "(no spoken audio)", fill=(100, 116, 139))
 
         out_name = "scene_grid_all.jpg" if len(scenes) <= per_grid else f"scene_grid_{len(grid_paths) + 1:02d}.jpg"
         out_grid = out_p / out_name
