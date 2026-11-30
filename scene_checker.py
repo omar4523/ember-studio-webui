@@ -90,16 +90,39 @@ def collect_expected_scenes(prompts_paths: Path | str | list[Path | str]) -> lis
     return all_items
 
 
-def index_images(images_dir: Path) -> list[Path]:
-    """Recursively index all image files under images_dir."""
-    if not images_dir.exists() or not images_dir.is_dir():
-        raise FileNotFoundError(f"Images folder not found: {images_dir}")
+def index_images(images_dirs: Path | str | list[Path | str]) -> list[Path]:
+    """Recursively index all image files across one or more folders."""
+    raw_list = images_dirs if isinstance(images_dirs, list) else [images_dirs]
+    resolved_dirs: list[Path] = []
+    seen_dirs: set[str] = set()
+
+    for entry in raw_list:
+        for part in str(entry).splitlines():
+            cleaned = part.strip().strip('"')
+            if not cleaned:
+                continue
+            p = Path(cleaned).resolve()
+            key = str(p).lower()
+            if key not in seen_dirs:
+                seen_dirs.add(key)
+                resolved_dirs.append(p)
+
+    if not resolved_dirs:
+        raise ValueError("At least one Scene Images folder is required.")
+
     files: list[Path] = []
-    for root, _, fnames in os.walk(images_dir):
-        for fn in sorted(fnames):
-            p = Path(root) / fn
-            if p.suffix.lower() in IMAGE_EXTS:
-                files.append(p)
+    seen_files: set[str] = set()
+    for d in resolved_dirs:
+        if not d.exists() or not d.is_dir():
+            raise FileNotFoundError(f"Images folder not found: {d}")
+        for root, _, fnames in os.walk(d):
+            for fn in sorted(fnames):
+                p = Path(root) / fn
+                if p.suffix.lower() in IMAGE_EXTS:
+                    fkey = str(p.resolve()).lower()
+                    if fkey not in seen_files:
+                        seen_files.add(fkey)
+                        files.append(p)
     return files
 
 
@@ -126,19 +149,29 @@ def run_scene_check(
     check_duplicates: bool = True,
     output_dir: str | None = None,
     prompts_paths: list[str] | None = None,
+    images_dirs: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Run full scene audit across one or more prompt files and generate RETRY_scenes.txt."""
+    """Run full scene audit across one or more prompt files and image folders."""
     combined_prompts: list[str] = []
     if prompts_paths:
         combined_prompts.extend([p for p in prompts_paths if str(p).strip()])
     if prompts_path and prompts_path.strip():
         combined_prompts.append(prompts_path.strip())
 
-    i_path = Path(images_dir).resolve()
-    out_dir = Path(output_dir).resolve() if output_dir and output_dir.strip() else i_path
+    combined_images: list[str] = []
+    if images_dirs:
+        combined_images.extend([d for d in images_dirs if str(d).strip()])
+    if images_dir and images_dir.strip():
+        combined_images.append(images_dir.strip())
+
+    if not combined_images:
+        raise ValueError("At least one Scene Images folder is required.")
+
+    first_img_dir = Path(combined_images[0].strip().strip('"')).resolve()
+    out_dir = Path(output_dir).resolve() if output_dir and output_dir.strip() else first_img_dir
 
     expected = collect_expected_scenes(combined_prompts)
-    image_files = index_images(i_path)
+    image_files = index_images(combined_images)
     min_bytes = max(1, int(min_kb)) * 1024
 
     items: list[dict[str, Any]] = []

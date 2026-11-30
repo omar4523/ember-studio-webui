@@ -115,7 +115,8 @@ class OpenFolderReq(BaseModel):
 class SceneCheckReq(BaseModel):
     prompts_path: str = ""
     prompts_paths: list[str] = []
-    images_dir: str
+    images_dir: str = ""
+    images_dirs: list[str] = []
     expected_ar: str = "auto"
     min_kb: int = 30
     check_duplicates: bool = True
@@ -382,6 +383,7 @@ async def api_checker_run(req: SceneCheckReq) -> dict[str, Any]:
             prompts_path=req.prompts_path,
             prompts_paths=req.prompts_paths,
             images_dir=req.images_dir,
+            images_dirs=req.images_dirs,
             expected_ar=req.expected_ar,
             min_kb=req.min_kb,
             check_duplicates=req.check_duplicates,

@@ -35,6 +35,7 @@
       filter: 'all',
       checkDuplicates: true,
       promptPaths: [],
+      imageDirs: [],
       result: null,
     },
   };
@@ -1340,6 +1341,42 @@
     }
   }
 
+  function renderCheckerImageDirChips() {
+    const bar = $('checker-imgdirs-bar');
+    const chips = $('checker-imgdirs-chips');
+    const countEl = $('checker-imgdirs-count');
+    const list = state.checker.imageDirs;
+    countEl.textContent = String(list.length);
+    if (list.length === 0) {
+      bar.classList.add('hidden');
+      chips.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    chips.innerHTML = '';
+    list.forEach((p, idx) => {
+      const label = p.split(/[\\/]/).filter(Boolean).pop() || p;
+      const chip = document.createElement('span');
+      chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-xs font-mono-num text-cyan-300';
+      chip.title = p;
+      chip.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" data-idx="${idx}" class="text-cyan-400/70 hover:text-rose-400 font-bold leading-none cursor-pointer">&times;</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        state.checker.imageDirs.splice(idx, 1);
+        renderCheckerImageDirChips();
+      });
+      chips.appendChild(chip);
+    });
+  }
+
+  function addCheckerImageDir(rawPath) {
+    const cleaned = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned) return;
+    if (!state.checker.imageDirs.includes(cleaned)) {
+      state.checker.imageDirs.push(cleaned);
+      renderCheckerImageDirChips();
+    }
+  }
+
   async function uploadCheckerFiles(fileList) {
     const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.txt'));
     if (files.length === 0) {
@@ -1385,6 +1422,26 @@
       renderCheckerPromptChips();
     });
 
+    $('btn-add-image-dir').addEventListener('click', () => {
+      const inp = $('checker-images-dir');
+      addCheckerImageDir(inp.value);
+      inp.value = '';
+    });
+
+    $('checker-images-dir').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const inp = $('checker-images-dir');
+        addCheckerImageDir(inp.value);
+        inp.value = '';
+      }
+    });
+
+    $('btn-clear-image-dirs').addEventListener('click', () => {
+      state.checker.imageDirs = [];
+      renderCheckerImageDirChips();
+    });
+
     $('checker-file-input').addEventListener('change', (e) => {
       uploadCheckerFiles(e.target.files);
       e.target.value = '';
@@ -1423,9 +1480,13 @@
         addCheckerPromptPath(inp.value);
         inp.value = '';
       }
-      const imagesDir = $('checker-images-dir').value.trim();
-      if (state.checker.promptPaths.length === 0 || !imagesDir) {
-        showToast('Add at least one Prompts file/folder and a Scene Images folder', 'amber');
+      const imgInp = $('checker-images-dir');
+      if (imgInp.value.trim()) {
+        addCheckerImageDir(imgInp.value);
+        imgInp.value = '';
+      }
+      if (state.checker.promptPaths.length === 0 || state.checker.imageDirs.length === 0) {
+        showToast('Add at least one Prompts file/folder and one Scene Images folder', 'amber');
         return;
       }
       const btn = $('btn-run-checker');
@@ -1437,7 +1498,8 @@
           body: JSON.stringify({
             prompts_path: '',
             prompts_paths: state.checker.promptPaths,
-            images_dir: imagesDir,
+            images_dir: '',
+            images_dirs: state.checker.imageDirs,
             expected_ar: $('checker-ar').value,
             min_kb: parseInt($('checker-min-kb').value || '30', 10),
             check_duplicates: state.checker.checkDuplicates,

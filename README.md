@@ -39,7 +39,7 @@ Ember Studio splits long-form narrated panel/scene video production into three d
 ### 4. Scene Batch Checker (`/checker`)
 ![Scene Batch Checker](docs/images/page4_checker.png)
 
-- **Automated Panel Audit (`scene_checker.py`)**: Scans **one or multiple `.txt` prompt files** (via multi-file upload, drag-and-drop, or path list) or a folder of batch `.txt` files against a downloaded Scene Images folder using strict token-boundary `#Tag` matching.
+- **Automated Panel Audit (`scene_checker.py`)**: Scans **one or multiple `.txt` prompt files** (via multi-file upload, drag-and-drop, or path list) against **one or multiple Scene Images folders** using strict token-boundary `#Tag` matching.
 - **Integrity, Aspect Ratio & Duplicate Detection**: Flags missing files, undersized/corrupt images, wrong aspect ratios (`9:16` vs `16:9` auto-detected or manual), and consecutive perceptual duplicates (`dhash`).
 - **One-Click Retry Export**: Automatically writes `RETRY_scenes.txt` containing only the missing/flagged prompt blocks, with **Copy Retry Prompts** and **Open Folder** buttons in the UI.
 
