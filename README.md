@@ -1,6 +1,6 @@
-# Ember Studio — 3-Page Dark Studio WebUI (V2)
+# Ember Studio — 4-Page Dark Studio WebUI (V2)
 
-**Ember Studio** is a local, GPU-accelerated video rendering & audio-to-scene alignment studio built for Windows + NVIDIA NVENC GPUs (tuned for 6 GB VRAM laptops such as GTX 1660 Ti Max-Q / Ryzen 7 4800H). It upgrades single-script rendering into a clean, **3-page dark studio web application** powered by **FastAPI**, **WebSockets**, **faster-whisper**, and **FFmpeg (`h264_nvenc`)**.
+**Ember Studio** is a local, GPU-accelerated video rendering & audio-to-scene alignment studio built for Windows + NVIDIA NVENC GPUs (tuned for 6 GB VRAM laptops such as GTX 1660 Ti Max-Q / Ryzen 7 4800H). It upgrades single-script rendering into a clean, **4-page dark studio web application** powered by **FastAPI**, **WebSockets**, **faster-whisper**, and **FFmpeg (`h264_nvenc`)**.
 
 ---
 
@@ -33,6 +33,15 @@ Ember Studio splits long-form narrated panel/scene video production into three d
 - **Hands-Free Overnight Chaining (`queue_manager.py`)**: Persists jobs to `render_queue.json` and runs a background queue worker thread.
 - **Automatic 2-Stage Execution**: When **Auto-Start Next Job When Done** is `ON`, completing a job automatically picks the next `QUEUED` project, runs **Stage 1 (Whisper Sync)** if `matched_timeline.json` does not exist yet, frees VRAM, and launches **Stage 2 (NVENC Render)**.
 - **Drag-and-Drop Reordering**: Reorder queued projects directly in the UI, monitor live `RENDERING NOW` speed pills, and click **Open Folder** on `COMPLETED` jobs to open the output directory in Windows Explorer.
+
+---
+
+### 4. Scene Batch Checker (`/checker`)
+![Scene Batch Checker](docs/images/page4_checker.png)
+
+- **Automated Panel Audit (`scene_checker.py`)**: Scans a `.txt` prompt file or folder of batch `.txt` files against a downloaded Scene Images folder using strict token-boundary `#Tag` matching.
+- **Integrity, Aspect Ratio & Duplicate Detection**: Flags missing files, undersized/corrupt images, wrong aspect ratios (`9:16` vs `16:9` auto-detected or manual), and consecutive perceptual duplicates (`dhash`).
+- **One-Click Retry Export**: Automatically writes `RETRY_scenes.txt` containing only the missing/flagged prompt blocks, with **Copy Retry Prompts** and **Open Folder** buttons in the UI.
 
 ---
 

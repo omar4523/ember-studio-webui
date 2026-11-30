@@ -20,6 +20,7 @@ if str(APP_DIR) not in sys.path:
 
 from queue_manager import QueueManager, open_folder_in_explorer
 from render_engine import RenderEngine
+from scene_checker import run_scene_check
 from whisper_matcher import IMAGE_EXTS, compute_waveform, probe_audio_duration, run_whisper_match
 
 STATIC_DIR = APP_DIR / "static"
@@ -111,6 +112,15 @@ class OpenFolderReq(BaseModel):
     path: str
 
 
+class SceneCheckReq(BaseModel):
+    prompts_path: str
+    images_dir: str
+    expected_ar: str = "auto"
+    min_kb: int = 30
+    check_duplicates: bool = True
+    output_dir: str | None = ""
+
+
 # ---------------- SPA Routes ----------------
 def _serve_spa() -> FileResponse:
     idx = STATIC_DIR / "index.html"
@@ -123,6 +133,7 @@ def _serve_spa() -> FileResponse:
 @app.get("/whisper")
 @app.get("/render")
 @app.get("/queue")
+@app.get("/checker")
 def spa_routes() -> FileResponse:
     return _serve_spa()
 
@@ -341,6 +352,25 @@ def api_queue_reorder(req: QueueReorderReq) -> dict[str, Any]:
 def api_queue_toggle_auto(req: QueueToggleAutoReq | None = None) -> dict[str, Any]:
     val = queue_mgr.toggle_auto(req.auto_start_next if req else None)
     return {"ok": True, "auto_start_next": val}
+
+
+# ---------------- Page 4: Scene Checker Endpoint ----------------
+@app.post("/api/checker/run")
+async def api_checker_run(req: SceneCheckReq) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            run_scene_check,
+            prompts_path=req.prompts_path,
+            images_dir=req.images_dir,
+            expected_ar=req.expected_ar,
+            min_kb=req.min_kb,
+            check_duplicates=req.check_duplicates,
+            output_dir=req.output_dir or None,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 # ---------------- Utility Endpoints ----------------

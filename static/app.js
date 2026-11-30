@@ -31,6 +31,11 @@
       items: [],
       draggedId: null,
     },
+    checker: {
+      filter: 'all',
+      checkDuplicates: true,
+      result: null,
+    },
   };
 
   let speedChart = null;
@@ -123,14 +128,14 @@
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue'].includes(hash)) return hash;
+    if (['whisper', 'render', 'queue', 'checker'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue'].includes(path)) return path;
+    if (['whisper', 'render', 'queue', 'checker'].includes(path)) return path;
     return 'whisper';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue'].includes(route)) route = 'whisper';
+    if (!['whisper', 'render', 'queue', 'checker'].includes(route)) route = 'whisper';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -1217,11 +1222,173 @@
     }, 3000);
   }
 
+  // ==================== PAGE 4: SCENE CHECKER ====================
+  function renderCheckerResults() {
+    const grid = $('checker-results-grid');
+    const data = state.checker.result;
+    if (!data || !Array.isArray(data.items)) return;
+
+    $('chk-kpi-total').textContent = String(data.total_expected ?? 0);
+    $('chk-kpi-healthy').textContent = String(data.healthy_count ?? 0);
+    $('chk-kpi-missing').textContent = String(data.missing_count ?? 0);
+    $('chk-kpi-flagged').textContent = String(Math.max(0, (data.flagged_count ?? 0) - (data.missing_count ?? 0)) + (data.duplicate_count ? 0 : 0));
+    $('chk-kpi-flagged').textContent = String(data.flagged_count ?? 0);
+
+    const hasRetry = Boolean(data.retry_text && data.retry_text.trim());
+    $('btn-copy-retry').disabled = !hasRetry;
+    $('btn-open-retry-dir').disabled = !data.retry_file_path;
+    const retryPathEl = $('chk-retry-path');
+    if (data.retry_file_path) {
+      retryPathEl.textContent = `Saved: ${data.retry_file_path}`;
+      retryPathEl.classList.remove('hidden');
+    } else {
+      retryPathEl.classList.add('hidden');
+    }
+
+    const filter = state.checker.filter;
+    const filtered = data.items.filter((item) => {
+      if (filter === 'issues') return item.status !== 'OK';
+      if (filter === 'ok') return item.status === 'OK';
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No scenes match the current filter.</div>`;
+      return;
+    }
+
+    grid.innerHTML = '';
+    filtered.forEach((item) => {
+      const card = document.createElement('div');
+      const isOk = item.status === 'OK';
+      const isMissing = item.status === 'MISSING';
+      const borderCls = isOk
+        ? 'border-[#1E2430]'
+        : isMissing
+        ? 'border-rose-500/45 bg-rose-500/[0.03]'
+        : 'border-amber-500/45 bg-amber-500/[0.03]';
+      const badgeCls = isOk
+        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+        : isMissing
+        ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+        : 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+
+      const thumbHtml = item.image_path
+        ? `<img src="/api/browse?path=${encodeURIComponent(item.image_path)}&thumbnail=1" alt="${escapeHtml(item.tag)}" class="w-16 h-16 rounded-lg object-cover border border-[#1E2430] bg-[#0B0E14] shrink-0" />`
+        : `<div class="w-16 h-16 rounded-lg border border-dashed border-rose-500/40 bg-[#0B0E14] flex items-center justify-center text-[10px] font-mono-num text-rose-400 shrink-0">NO IMG</div>`;
+
+      const metaLine = item.image_path
+        ? `${item.width}x${item.height} • ${item.size_kb} KB • ${item.expected_ar}`
+        : `Expected ${item.expected_ar} • ${escapeHtml(item.source_file)}`;
+
+      const issuesHtml = (item.issues || []).length
+        ? `<div class="flex flex-wrap gap-1 mt-1.5">${item.issues
+            .map((iss) => `<span class="px-1.5 py-0.5 rounded bg-[#0B0E14] border border-[#283142] text-[10px] font-mono-num text-amber-300">${escapeHtml(iss)}</span>`)
+            .join('')}</div>`
+        : '';
+
+      card.className = `bg-[#131823] border ${borderCls} rounded-xl p-3.5 flex items-start gap-3.5 transition hover:border-[#283142]`;
+      card.innerHTML = `
+        ${thumbHtml}
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-semibold font-mono-num text-white truncate">#${escapeHtml(item.tag)}</span>
+            <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold tracking-wide ${badgeCls}">${escapeHtml(item.status)}</span>
+          </div>
+          <div class="text-[11px] text-slate-400 font-mono-num mt-1 truncate">${metaLine}</div>
+          ${issuesHtml}
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function initCheckerPage() {
+    $('checker-dup-toggle').addEventListener('click', () => {
+      state.checker.checkDuplicates = !state.checker.checkDuplicates;
+      setToggleState($('checker-dup-toggle'), state.checker.checkDuplicates);
+    });
+
+    document.querySelectorAll('.chk-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.checker.filter = btn.dataset.chkFilter;
+        document.querySelectorAll('.chk-filter-btn').forEach((b) => {
+          const active = b.dataset.chkFilter === state.checker.filter;
+          b.className = active
+            ? 'chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer'
+            : 'chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer';
+        });
+        renderCheckerResults();
+      });
+    });
+
+    $('btn-run-checker').addEventListener('click', async () => {
+      const promptsPath = $('checker-prompts-path').value.trim();
+      const imagesDir = $('checker-images-dir').value.trim();
+      if (!promptsPath || !imagesDir) {
+        showToast('Enter both Prompts/Batches path and Scene Images folder', 'amber');
+        return;
+      }
+      const btn = $('btn-run-checker');
+      btn.disabled = true;
+      btn.textContent = 'Checking...';
+      try {
+        const res = await apiJson('/api/checker/run', {
+          method: 'POST',
+          body: JSON.stringify({
+            prompts_path: promptsPath,
+            images_dir: imagesDir,
+            expected_ar: $('checker-ar').value,
+            min_kb: parseInt($('checker-min-kb').value || '30', 10),
+            check_duplicates: state.checker.checkDuplicates,
+          }),
+        });
+        state.checker.result = res;
+        renderCheckerResults();
+        showToast(
+          `Checked ${res.total_expected} scenes: ${res.healthy_count} OK, ${res.flagged_count} flagged`,
+          res.flagged_count === 0 ? 'success' : 'amber'
+        );
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Scene Check';
+      }
+    });
+
+    $('btn-copy-retry').addEventListener('click', async () => {
+      const txt = state.checker.result?.retry_text || '';
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast('Copied RETRY prompts to clipboard', 'success');
+      } catch {
+        showToast('Clipboard copy failed', 'error');
+      }
+    });
+
+    $('btn-open-retry-dir').addEventListener('click', async () => {
+      const fp = state.checker.result?.retry_file_path;
+      if (!fp) return;
+      const dir = fp.replace(/[\\/][^\\/]+$/, '');
+      try {
+        await apiJson('/api/open-folder', {
+          method: 'POST',
+          body: JSON.stringify({ path: dir }),
+        });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
   // ==================== BOOT ====================
   document.addEventListener('DOMContentLoaded', () => {
     initWhisperPage();
     initRenderPage();
     initQueuePage();
+    initCheckerPage();
     initRouter();
     initTelemetryWebSocket();
     fetchRenderStatus();

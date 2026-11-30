@@ -87,6 +87,17 @@
           </span>
           <span class="nav-dot"></span>
         </a>
+
+        <a href="#/checker" data-route="checker" class="nav-item" id="nav-checker">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 12l2 2 4-4"></path>
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span>4. Scene Checker</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
       </nav>
     </div>
 
@@ -427,6 +438,94 @@
       <!-- Queue List -->
       <div id="queue-list" class="space-y-3.5">
         <!-- Populated dynamically by app.js -->
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: SCENE CHECKER ==================== -->
+    <section id="page-checker" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 4</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Scene Batch Checker</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Audit downloaded panels for missing #Tags, aspect ratio, corrupt files &amp; duplicates</p>
+        </div>
+        <button id="btn-run-checker" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
+          <span>Run Scene Check</span>
+        </button>
+      </div>
+
+      <!-- Inputs Card -->
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <div class="md:col-span-4">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Prompts / Batches (.TXT or Folder)</label>
+          <input id="checker-prompts-path" type="text" placeholder="c:\video file\Story_4_Part_1\inputs\batches" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div class="md:col-span-4">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folder</label>
+          <input id="checker-images-dir" type="text" placeholder="c:\video file\Story_4_Part_1\images" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Aspect Ratio</label>
+          <select id="checker-ar" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none">
+            <option value="auto" selected>Auto (9:16 / 16:9)</option>
+            <option value="9:16">9:16 Vertical</option>
+            <option value="16:9">16:9 Horizontal</option>
+            <option value="any">Any</option>
+          </select>
+        </div>
+        <div class="md:col-span-2 flex items-center gap-3">
+          <div class="flex-1">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Min KB</label>
+            <input id="checker-min-kb" type="number" min="1" max="5000" value="30" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
+          </div>
+          <div class="pt-5 flex items-center gap-1.5" title="Check consecutive duplicates">
+            <button id="checker-dup-toggle" type="button" class="ember-toggle on" aria-pressed="true">
+              <span class="ember-toggle-knob"></span>
+            </button>
+            <span class="text-[11px] text-slate-400">Dup</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary KPIs -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Expected Scenes</div>
+          <div id="chk-kpi-total" class="text-2xl font-bold font-mono-num text-white mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Healthy (OK)</div>
+          <div id="chk-kpi-healthy" class="text-2xl font-bold font-mono-num text-emerald-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Missing Files</div>
+          <div id="chk-kpi-missing" class="text-2xl font-bold font-mono-num text-rose-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Flagged / Duplicates</div>
+          <div id="chk-kpi-flagged" class="text-2xl font-bold font-mono-num text-amber-400 mt-1">--</div>
+        </div>
+      </div>
+
+      <!-- Filter & Retry Actions Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-3">
+        <div class="flex items-center gap-2">
+          <button data-chk-filter="all" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer">All</button>
+          <button data-chk-filter="issues" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Issues Only</button>
+          <button data-chk-filter="ok" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Healthy</button>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <span id="chk-retry-path" class="text-[11px] font-mono-num text-slate-400 hidden"></span>
+          <button id="btn-copy-retry" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Copy Retry Prompts</button>
+          <button id="btn-open-retry-dir" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Folder</button>
+        </div>
+      </div>
+
+      <!-- Results Grid -->
+      <div id="checker-results-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
+          Enter a Prompts/Batches path and Scene Images folder, then click <span class="text-amber-400 font-medium">Run Scene Check</span>.
+        </div>
       </div>
     </section>
 
