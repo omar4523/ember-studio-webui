@@ -138,14 +138,14 @@
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze'].includes(hash)) return hash;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze'].includes(path)) return path;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(path)) return path;
     return 'whisper';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue', 'checker', 'analyze'].includes(route)) route = 'whisper';
+    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(route)) route = 'whisper';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -166,6 +166,8 @@
       fetchRenderStatus();
     } else if (route === 'queue') {
       fetchQueueList();
+    } else if (route === 'profiles') {
+      fetchSavedProfiles();
     }
   }
 
@@ -1921,6 +1923,86 @@
     });
   }
 
+  // ==================== PAGE 6: SAVED PROFILES ====================
+  async function fetchSavedProfiles() {
+    const grid = $('profiles-grid');
+    if (!grid) return;
+    try {
+      const data = await apiJson('/api/analyze/profiles');
+      const list = data.profiles || [];
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No saved video analyses found yet. Run an analysis in <span class="text-amber-400 font-medium">5. Video Analyzer</span> first.</div>`;
+        return;
+      }
+
+      grid.innerHTML = '';
+      list.forEach((prof) => {
+        const card = document.createElement('div');
+        card.className = 'bg-[#131823] border border-[#1E2430] hover:border-amber-500/45 rounded-xl overflow-hidden flex flex-col transition';
+        const thumbHtml = prof.thumb_path
+          ? `<img src="/api/browse?path=${encodeURIComponent(prof.thumb_path)}&thumbnail=1" alt="${escapeHtml(prof.video_name)}" class="w-full h-36 object-cover bg-[#0B0E14]" />`
+          : `<div class="w-full h-36 bg-[#0B0E14] flex items-center justify-center text-xs text-slate-500">No preview</div>`;
+
+        card.innerHTML = `
+          <div class="relative">
+            ${thumbHtml}
+            <span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/80 text-[10px] font-mono-num text-cyan-300">${formatDuration(prof.duration)}</span>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold text-white line-clamp-2" title="${escapeHtml(prof.video_name)}">${escapeHtml(prof.video_name)}</h3>
+              <div class="mt-2 flex flex-wrap gap-2 text-[11px] font-mono-num">
+                <span class="px-2 py-0.5 rounded bg-[#0B0E14] border border-[#1E2430] text-slate-200">${prof.total_scenes} scenes</span>
+                <span class="px-2 py-0.5 rounded bg-[#0B0E14] border border-[#1E2430] text-cyan-400">${prof.avg_shot_sec}s avg</span>
+                <span class="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400">${prof.fight_scenes} FIGHT</span>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">${prof.calm_scenes} CALM</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 pt-2 border-t border-[#1E2430]">
+              <button type="button" class="btn-open-profile flex-1 px-3 py-2 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] text-xs font-semibold cursor-pointer">Open Profile</button>
+              <button type="button" class="btn-folder-profile px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs text-slate-300 cursor-pointer">Folder</button>
+            </div>
+          </div>
+        `;
+
+        card.querySelector('.btn-open-profile').addEventListener('click', async () => {
+          try {
+            const res = await apiJson('/api/analyze/load', {
+              method: 'POST',
+              body: JSON.stringify({ path: prof.json_path }),
+            });
+            state.analyze.result = res;
+            $('analyze-video-path').value = res.video_path || prof.json_path;
+            navigateTo('analyze');
+            renderAnalyzeResults();
+            showToast(`Opened profile: ${prof.video_name}`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+
+        card.querySelector('.btn-folder-profile').addEventListener('click', async () => {
+          try {
+            await apiJson('/api/open-folder', {
+              method: 'POST',
+              body: JSON.stringify({ path: prof.output_dir }),
+            });
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+
+        grid.appendChild(card);
+      });
+    } catch (err) {
+      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-rose-500/40 rounded-xl p-6 text-sm text-rose-300">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function initProfilesPage() {
+    $('btn-refresh-profiles').addEventListener('click', fetchSavedProfiles);
+  }
+
   // ==================== BOOT ====================
   document.addEventListener('DOMContentLoaded', () => {
     initWhisperPage();
@@ -1928,6 +2010,7 @@
     initQueuePage();
     initCheckerPage();
     initAnalyzePage();
+    initProfilesPage();
     initRouter();
     initTelemetryWebSocket();
     fetchRenderStatus();

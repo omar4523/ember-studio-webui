@@ -111,6 +111,16 @@
           </span>
           <span class="nav-dot"></span>
         </a>
+
+        <a href="#/profiles" data-route="profiles" class="nav-item" id="nav-profiles">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>6. Saved Profiles</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
       </nav>
     </div>
 
@@ -696,6 +706,24 @@
       <div id="analyze-scenes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
         <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
           Enter a video path above and click <span class="text-amber-400 font-medium">Analyze Video</span> to build the full scene grid synced to story audio.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 6: SAVED PROFILES ==================== -->
+    <section id="page-profiles" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 6</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Saved Analysis Profiles</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Browse and open your previously analyzed story videos by name</p>
+        </div>
+        <button id="btn-refresh-profiles" type="button" class="px-4 py-2 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 cursor-pointer">Refresh Profiles</button>
+      </div>
+
+      <div id="profiles-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
+          Loading saved analysis profiles...
         </div>
       </div>
     </section>

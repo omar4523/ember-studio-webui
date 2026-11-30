@@ -153,6 +153,7 @@ def _serve_spa() -> FileResponse:
 @app.get("/queue")
 @app.get("/checker")
 @app.get("/analyze")
+@app.get("/profiles")
 def spa_routes() -> FileResponse:
     return _serve_spa()
 
@@ -513,6 +514,43 @@ def api_analyze_load(req: AnalyzeLoadReq) -> dict[str, Any]:
     if not p.exists() or not p.is_file():
         raise HTTPException(status_code=404, detail=f"Saved analysis not found: {p}")
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+@app.get("/api/analyze/profiles")
+def api_analyze_profiles() -> dict[str, Any]:
+    """Discover all saved *_analysis/video_analysis.json profiles under workspace."""
+    profiles: list[dict[str, Any]] = []
+    roots = [DEFAULT_BROWSE_ROOT, APP_DIR]
+    seen: set[str] = set()
+    for root in roots:
+        if not root.exists():
+            continue
+        for cand in root.glob("*_analysis/video_analysis.json"):
+            key = str(cand.resolve()).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                d = json.loads(cand.read_text(encoding="utf-8"))
+                first_thumb = ""
+                if d.get("scenes"):
+                    first_thumb = d["scenes"][0].get("thumb_path", "")
+                profiles.append({
+                    "video_name": d.get("video_name") or cand.parent.name,
+                    "json_path": str(cand.resolve()),
+                    "output_dir": d.get("output_dir") or str(cand.parent.resolve()),
+                    "duration": d.get("duration", 0.0),
+                    "total_scenes": d.get("total_scenes", 0),
+                    "avg_shot_sec": d.get("avg_shot_sec", 0.0),
+                    "fight_scenes": d.get("fight_scenes", 0),
+                    "calm_scenes": d.get("calm_scenes", 0),
+                    "thumb_path": first_thumb,
+                    "modified_at": cand.stat().st_mtime,
+                })
+            except Exception:
+                continue
+    profiles.sort(key=lambda x: x.get("modified_at", 0.0), reverse=True)
+    return {"ok": True, "profiles": profiles}
 
 
 # ---------------- Utility Endpoints ----------------
