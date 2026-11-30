@@ -1,26 +1,28 @@
 """Video Analyzer for Ember Studio WebUI V2.
 
-Analyzes any reference or story video (.mp4/.mkv/.mov):
+Analyzes any reference or story video (.mp4/.mkv/.mov), including 3-5 hour videos:
   1. Probes video metadata (resolution, fps, duration, audio presence).
-  2. Detects all scene cuts via FFmpeg scene-change filter.
+  2. Detects all scene cuts via adaptive 4fps histogram + block-layout delta.
   3. Computes pacing metrics (avg/median/min/max shot duration, cuts/min,
-     auto-detected FIGHT / ACTION vs NORMAL vs CALM scenes & windows).
-  4. Extracts a thumbnail for EVERY detected scene and builds a labeled
-     contact-sheet grid image (`scene_grid_all.jpg`) of all scenes.
-  5. Optionally transcribes the video's audio with faster-whisper (6GB VRAM
-     safe) and syncs the spoken story text to every scene cut.
-  6. Writes `video_analysis.json` and `VIDEO_ANALYSIS.md`.
+     auto-detected FIGHT / ACTION vs NORMAL vs CALM scenes).
+  4. Transcribes story audio in 10-minute chunks (6GB VRAM safe, never times out)
+     and syncs spoken text to every scene cut.
+  5. Extracts thumbnails in parallel (6 workers) and builds contact-sheet grids
+     (`scene_grid_01.jpg`, ... up to 50 scenes per grid).
+  6. Reports live stage & percentage progress for the WebUI.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import re
 import statistics
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -76,12 +78,7 @@ def detect_scene_cuts(
     start_sec: float = 0.0,
     end_sec: float | None = None,
 ) -> list[float]:
-    """Detect scene cuts using adaptive multi-frame histogram + block-layout delta.
-
-    Combines 4 fps 160x90 grayscale block-mean L1 diff and 16-bin histogram diff
-    across 0.25s and 0.50s steps, so Ken Burns pan/zoom is ignored while both
-    hard cuts and 0.30s smoothright/dissolve transitions are reliably caught.
-    """
+    """Detect scene cuts using adaptive 4fps histogram + block-layout delta."""
     win_start = max(0.0, float(start_sec or 0.0))
     win_end = duration if (end_sec is None or end_sec <= 0 or end_sec > duration) else float(end_sec)
     if win_end <= win_start:
@@ -106,17 +103,13 @@ def detect_scene_cuts(
         return [round(win_start, 3), round(win_end, 3)]
 
     frames = np.frombuffer(raw[: nf * frame_bytes], dtype=np.uint8).reshape((nf, h, w)).astype(np.float32)
+    blocks = frames.reshape((nf, 9, 10, 16, 10)).mean(axis=(2, 4))
 
-    # 1. Downsample to 16x9 blocks (10x10 px each) to ignore tiny pixel jitter / Ken Burns subpixel shift
-    blocks = frames.reshape((nf, 9, 10, 16, 10)).mean(axis=(2, 4))  # (nf, 9, 16)
-
-    # 2. 16-bin normalized luminance histogram per frame (immune to zoom/pan)
     hists = np.zeros((nf, 16), dtype=np.float32)
     bins = (frames / 16.0).astype(np.int32).clip(0, 15)
     for b in range(16):
         hists[:, b] = (bins == b).mean(axis=(1, 2))
 
-    # Compare against 1-frame (0.25s) and 2-frame (0.50s) lag to catch 0.30s transitions
     block_d1 = np.zeros(nf, dtype=np.float32)
     block_d2 = np.zeros(nf, dtype=np.float32)
     hist_d1 = np.zeros(nf, dtype=np.float32)
@@ -127,27 +120,22 @@ def detect_scene_cuts(
     hist_d1[1:] = 0.5 * np.sum(np.abs(hists[1:] - hists[:-1]), axis=1)
     hist_d2[2:] = 0.5 * np.sum(np.abs(hists[2:] - hists[:-2]), axis=1)
 
-    # Combined cut score [0..1+]
     score = np.maximum(
         0.65 * block_d1 + 0.55 * hist_d1,
         0.55 * block_d2 + 0.45 * hist_d2,
     )
 
-    # Adaptive baseline: scale user threshold (0.28 default -> ~0.135 score floor)
-    # and require local prominence above rolling median so steady motion doesn't trigger
     base_floor = max(0.05, float(threshold) * 0.48)
-    min_gap_frames = max(3, int(0.75 * fps))  # >= 0.75s between cuts
+    min_gap_frames = max(3, int(0.75 * fps))
     cuts = [round(win_start, 3)]
     last_idx = 0
 
     for i in range(2, nf - 2):
         if i - last_idx < min_gap_frames:
             continue
-        # Local peak in +-2 frame window
         local_win = score[max(0, i - 2) : min(nf, i + 3)]
         if score[i] < np.max(local_win):
             continue
-        # Rolling median in +-12 frame (3s) neighborhood
         bg_win = score[max(0, i - 12) : min(nf, i + 13)]
         bg_med = float(np.median(bg_win))
         needed = max(base_floor, bg_med * 2.1 + 0.04)
@@ -166,12 +154,14 @@ def _extract_audio_wav(video_p: Path, start_sec: float, end_sec: float) -> Path:
     fd, tmp_name = tempfile.mkstemp(suffix=".wav", prefix="ember_vid_aud_")
     os.close(fd)
     tmp_wav = Path(tmp_name)
-    cmd = ["ffmpeg", "-y", "-v", "error"]
-    if start_sec > 0.01:
-        cmd += ["-ss", f"{start_sec:.3f}"]
-    if end_sec > 0:
-        cmd += ["-to", f"{end_sec:.3f}"]
-    cmd += ["-i", str(video_p), "-vn", "-ar", "16000", "-ac", "1", str(tmp_wav)]
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{start_sec:.3f}",
+        "-to", f"{end_sec:.3f}",
+        "-i", str(video_p),
+        "-vn", "-ar", "16000", "-ac", "1",
+        str(tmp_wav),
+    ]
     subprocess.run(cmd, check=True)
     return tmp_wav
 
@@ -184,37 +174,45 @@ def _classify_pacing(dur: float, avg_dur: float) -> str:
     return "NORMAL"
 
 
-def _build_master_grid(
+def _build_master_grids(
     scenes: list[dict[str, Any]],
-    out_grid: Path,
+    out_p: Path,
     cols: int = 5,
+    per_grid: int = 50,
     tw: int = 320,
     th: int = 180,
-) -> Path | None:
+) -> list[str]:
+    """Build contact-sheet grid images (up to 50 scenes per sheet to stay memory-safe)."""
     if not scenes:
-        return None
-    rows = (len(scenes) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * tw, rows * th), (11, 14, 20))
-    draw = ImageDraw.Draw(sheet)
+        return []
+    grid_paths: list[str] = []
+    for gi in range(0, len(scenes), per_grid):
+        chunk = scenes[gi : gi + per_grid]
+        rows = (len(chunk) + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * tw, rows * th), (11, 14, 20))
+        draw = ImageDraw.Draw(sheet)
 
-    for idx, sc in enumerate(scenes):
-        tp = Path(sc["thumb_path"])
-        if not tp.exists():
-            continue
-        r, c = divmod(idx, cols)
-        x0, y0 = c * tw, r * th
-        with Image.open(tp) as im:
-            sheet.paste(im.convert("RGB").resize((tw - 4, th - 4), Image.Resampling.BILINEAR), (x0 + 2, y0 + 2))
+        for idx, sc in enumerate(chunk):
+            tp = Path(sc["thumb_path"])
+            if not tp.exists():
+                continue
+            r, c = divmod(idx, cols)
+            x0, y0 = c * tw, r * th
+            with Image.open(tp) as im:
+                sheet.paste(im.convert("RGB").resize((tw - 4, th - 4), Image.Resampling.BILINEAR), (x0 + 2, y0 + 2))
 
-        pacing = sc["pacing"]
-        badge_bg = (245, 158, 11) if pacing == "FIGHT" else ((16, 185, 129) if pacing == "CALM" else (30, 41, 59))
-        badge_fg = (11, 14, 20) if pacing in ("FIGHT", "CALM") else (241, 245, 249)
-        label = f"#{sc['index']:02d} {fmt_ts(sc['start'])} [{pacing}]"
-        draw.rectangle([x0 + 6, y0 + 6, x0 + 6 + len(label) * 7 + 10, y0 + 26], fill=badge_bg)
-        draw.text((x0 + 11, y0 + 10), label, fill=badge_fg)
+            pacing = sc["pacing"]
+            badge_bg = (245, 158, 11) if pacing == "FIGHT" else ((16, 185, 129) if pacing == "CALM" else (30, 41, 59))
+            badge_fg = (11, 14, 20) if pacing in ("FIGHT", "CALM") else (241, 245, 249)
+            label = f"#{sc['index']:02d} {fmt_ts(sc['start'])} [{pacing}]"
+            draw.rectangle([x0 + 6, y0 + 6, x0 + 6 + len(label) * 7 + 10, y0 + 26], fill=badge_bg)
+            draw.text((x0 + 11, y0 + 10), label, fill=badge_fg)
 
-    sheet.save(out_grid, "JPEG", quality=85)
-    return out_grid
+        out_name = "scene_grid_all.jpg" if len(scenes) <= per_grid else f"scene_grid_{len(grid_paths) + 1:02d}.jpg"
+        out_grid = out_p / out_name
+        sheet.save(out_grid, "JPEG", quality=85)
+        grid_paths.append(str(out_grid.resolve()))
+    return grid_paths
 
 
 def run_video_analysis(
@@ -225,8 +223,14 @@ def run_video_analysis(
     model_size: str = "small",
     start_sec: float = 0.0,
     end_sec: float | None = None,
+    progress_cb: Callable[[str, float], None] | None = None,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, Any]:
-    """Analyze video cuts, pacing/fight windows, scene grid, and audio transcript."""
+    """Analyze video cuts, pacing/fight windows, scene grids, and audio transcript."""
+    def report_prog(stage: str, pct: float) -> None:
+        if progress_cb:
+            progress_cb(stage, round(max(0.0, min(100.0, pct)), 1))
+
     video_p = Path(video_path.strip().strip('"')).resolve()
     if not video_p.exists() or not video_p.is_file():
         raise FileNotFoundError(f"Video file not found: {video_p}")
@@ -239,6 +243,7 @@ def run_video_analysis(
     thumbs_dir = out_p / "thumbs"
     thumbs_dir.mkdir(parents=True, exist_ok=True)
 
+    report_prog("Stage 1/4: Scanning video for scene cuts...", 5.0)
     meta = probe_video(video_p)
     dur = meta["duration"]
     win_start = max(0.0, float(start_sec or 0.0))
@@ -251,33 +256,86 @@ def run_video_analysis(
         start_sec=win_start,
         end_sec=win_end,
     )
+    if stop_event and stop_event.is_set():
+        raise InterruptedError("Analysis stopped by user.")
 
     shot_durs = [max(0.1, cuts[i + 1] - cuts[i]) for i in range(len(cuts) - 1)]
     avg_dur = statistics.mean(shot_durs) if shot_durs else 0.0
     med_dur = statistics.median(shot_durs) if shot_durs else 0.0
+    total_cuts = max(1, len(cuts) - 1)
 
-    # Optional Whisper audio transcription synced to scene cuts
+    # Stage 2: Chunked Whisper audio transcription (10-min chunks -> never hits timeout)
     whisper_segs: list[dict[str, Any]] = []
     vram_released = True
     if sync_audio and meta["has_audio"]:
-        tmp_wav: Path | None = None
-        try:
-            tmp_wav = _extract_audio_wav(video_p, win_start, win_end)
-            segs, _, vram_released = _transcribe_with_faster_whisper(tmp_wav, model_size=model_size)
-            for s in segs:
-                whisper_segs.append({
-                    "start": round(float(s["start"]) + win_start, 3),
-                    "end": round(float(s["end"]) + win_start, 3),
-                    "text": s["text"],
-                })
-        finally:
-            if tmp_wav and tmp_wav.exists():
-                try:
-                    tmp_wav.unlink()
-                except Exception:
-                    pass
+        chunk_sec = 600.0
+        chunk_ranges: list[tuple[float, float]] = []
+        cur = win_start
+        while cur < win_end - 0.1:
+            nxt = min(win_end, cur + chunk_sec)
+            chunk_ranges.append((cur, nxt))
+            cur = nxt
 
-    # Extract thumbnail for EVERY scene
+        for ci, (cs, ce) in enumerate(chunk_ranges, 1):
+            if stop_event and stop_event.is_set():
+                raise InterruptedError("Analysis stopped by user.")
+            report_prog(
+                f"Stage 2/4: Transcribing story audio (chunk {ci}/{len(chunk_ranges)})...",
+                15.0 + (ci - 1) / max(1, len(chunk_ranges)) * 45.0,
+            )
+            tmp_wav: Path | None = None
+            try:
+                tmp_wav = _extract_audio_wav(video_p, cs, ce)
+                segs, _, vram_released = _transcribe_with_faster_whisper(tmp_wav, model_size=model_size)
+                for s in segs:
+                    whisper_segs.append({
+                        "start": round(float(s["start"]) + cs, 3),
+                        "end": round(float(s["end"]) + cs, 3),
+                        "text": s["text"],
+                    })
+            finally:
+                if tmp_wav and tmp_wav.exists():
+                    try:
+                        tmp_wav.unlink()
+                    except Exception:
+                        pass
+
+    # Stage 3: Parallel thumbnail extraction (6 workers)
+    report_prog(f"Stage 3/4: Extracting thumbnails (0/{total_cuts})...", 62.0)
+
+    def _extract_one(i: int) -> Path:
+        st, en = cuts[i], cuts[i + 1]
+        mid_t = min(max(0.0, st + (en - st) * 0.35), max(0.0, dur - 0.1))
+        thumb_p = thumbs_dir / f"scene_{i + 1:04d}.jpg"
+        if not thumb_p.exists():
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-ss", f"{mid_t:.3f}",
+                    "-i", str(video_p),
+                    "-frames:v", "1", "-vf", "scale=480:-1", "-q:v", "4",
+                    str(thumb_p),
+                ],
+                check=False,
+            )
+        return thumb_p
+
+    thumb_paths: dict[int, Path] = {}
+    done_cnt = 0
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = {pool.submit(_extract_one, i): i for i in range(len(cuts) - 1)}
+        for fut in as_completed(futs):
+            if stop_event and stop_event.is_set():
+                raise InterruptedError("Analysis stopped by user.")
+            idx = futs[fut]
+            thumb_paths[idx] = fut.result()
+            done_cnt += 1
+            if done_cnt % 5 == 0 or done_cnt == total_cuts:
+                report_prog(
+                    f"Stage 3/4: Extracting thumbnails ({done_cnt}/{total_cuts})...",
+                    62.0 + (done_cnt / total_cuts) * 28.0,
+                )
+
     scenes: list[dict[str, Any]] = []
     fight_count = 0
     calm_count = 0
@@ -285,19 +343,6 @@ def run_video_analysis(
         st = cuts[i]
         en = cuts[i + 1]
         sd = round(en - st, 3)
-        mid_t = min(max(0.0, st + sd * 0.35), max(0.0, dur - 0.1))
-        thumb_p = thumbs_dir / f"scene_{i + 1:04d}.jpg"
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-v", "error",
-                "-ss", f"{mid_t:.3f}",
-                "-i", str(video_p),
-                "-frames:v", "1", "-vf", "scale=480:-1", "-q:v", "4",
-                str(thumb_p),
-            ],
-            check=False,
-        )
-
         pacing = _classify_pacing(sd, avg_dur)
         if pacing == "FIGHT":
             fight_count += 1
@@ -316,10 +361,10 @@ def run_video_analysis(
             "duration": sd,
             "pacing": pacing,
             "transcript": spoken,
-            "thumb_path": str(thumb_p.resolve()),
+            "thumb_path": str(thumb_paths[i].resolve()),
         })
 
-    # Cuts per minute timeline
+    report_prog("Stage 4/4: Building scene grids & report...", 93.0)
     win_total = max(1.0, win_end - win_start)
     n_mins = max(1, int((win_total + 59.9) // 60))
     cuts_per_min = [0] * n_mins
@@ -327,15 +372,15 @@ def run_video_analysis(
         mi = min(n_mins - 1, max(0, int((c - win_start) // 60)))
         cuts_per_min[mi] += 1
 
-    grid_path = _build_master_grid(scenes, out_p / "scene_grid_all.jpg", cols=5)
+    grid_paths = _build_master_grids(scenes, out_p, cols=5, per_grid=50)
 
-    # Write JSON & Markdown summary
     report = {
         "ok": True,
         "video_path": str(video_p),
         "video_name": video_p.name,
         "output_dir": str(out_p),
-        "grid_path": str(grid_path.resolve()) if grid_path else "",
+        "grid_path": grid_paths[0] if grid_paths else "",
+        "grid_paths": grid_paths,
         "width": meta["width"],
         "height": meta["height"],
         "fps": meta["fps"],
@@ -370,4 +415,5 @@ def run_video_analysis(
         md_lines.append(f"| {sc['index']} | {fmt_ts(sc['start'])} | {fmt_ts(sc['end'])} | {sc['duration']}s | {sc['pacing']} | {txt} |")
     (out_p / "VIDEO_ANALYSIS.md").write_text("\n".join(md_lines), encoding="utf-8")
 
+    report_prog("Complete!", 100.0)
     return report

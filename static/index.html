@@ -600,9 +600,28 @@
           <h1 class="text-[26px] font-bold tracking-tight text-white">Video Analyzer &amp; Scene Grid</h1>
           <p class="text-sm text-slate-400 mt-0.5">Detect all scene cuts, pacing &amp; fight intensity, build master grid, and sync to story audio</p>
         </div>
-        <button id="btn-run-analyze" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
-          <span>Analyze Video</span>
-        </button>
+        <div class="flex items-center gap-2.5">
+          <select id="analyze-model-select" class="bg-[#131823] border border-[#1E2430] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none cursor-pointer">
+            <option value="tiny" selected>Whisper: tiny (Ultra-Fast)</option>
+            <option value="base">Whisper: base (Balanced)</option>
+            <option value="small">Whisper: small (High Accuracy)</option>
+          </select>
+          <button id="btn-stop-analyze" class="hidden px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 font-semibold text-sm cursor-pointer">Stop</button>
+          <button id="btn-run-analyze" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
+            <span>Analyze Video</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Progress Bar (shown while analyzing) -->
+      <div id="analyze-progress-card" class="hidden bg-[#131823] border border-amber-500/35 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span id="analyze-progress-stage" class="font-medium text-amber-300">Starting analysis...</span>
+          <span id="analyze-progress-pct" class="font-mono-num font-semibold text-white">0%</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-[#0B0E14] overflow-hidden border border-[#1E2430]">
+          <div id="analyze-progress-bar" class="h-full bg-gradient-to-r from-amber-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
       </div>
 
       <!-- Inputs Card -->

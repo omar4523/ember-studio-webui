@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import threading
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
@@ -416,12 +417,26 @@ async def api_checker_run(req: SceneCheckReq) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-# ---------------- Page 5: Video Analyzer Endpoint ----------------
-@app.post("/api/analyze/run")
-async def api_analyze_run(req: VideoAnalyzeReq) -> dict[str, Any]:
+# ---------------- Page 5: Video Analyzer Endpoints ----------------
+_analyze_lock = threading.Lock()
+_analyze_stop_event = threading.Event()
+_analyze_state: dict[str, Any] = {
+    "status": "IDLE",
+    "stage": "Ready",
+    "progress": 0.0,
+    "error": None,
+    "result": None,
+}
+
+
+def _run_analyze_bg(req: VideoAnalyzeReq) -> None:
+    def on_prog(stage: str, pct: float) -> None:
+        with _analyze_lock:
+            _analyze_state["stage"] = stage
+            _analyze_state["progress"] = pct
+
     try:
-        return await asyncio.to_thread(
-            run_video_analysis,
+        res = run_video_analysis(
             video_path=req.video_path,
             output_dir=req.output_dir or None,
             threshold=req.threshold,
@@ -429,11 +444,57 @@ async def api_analyze_run(req: VideoAnalyzeReq) -> dict[str, Any]:
             model_size=req.model_size,
             start_sec=req.start_sec,
             end_sec=req.end_sec,
+            progress_cb=on_prog,
+            stop_event=_analyze_stop_event,
         )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        with _analyze_lock:
+            _analyze_state["status"] = "COMPLETED"
+            _analyze_state["stage"] = "Complete!"
+            _analyze_state["progress"] = 100.0
+            _analyze_state["result"] = res
+            _analyze_state["error"] = None
+    except InterruptedError:
+        with _analyze_lock:
+            _analyze_state["status"] = "STOPPED"
+            _analyze_state["stage"] = "Stopped by user"
+            _analyze_state["error"] = None
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        with _analyze_lock:
+            _analyze_state["status"] = "ERROR"
+            _analyze_state["stage"] = str(exc)
+            _analyze_state["error"] = str(exc)
+
+
+@app.post("/api/analyze/run")
+def api_analyze_run(req: VideoAnalyzeReq) -> dict[str, Any]:
+    vp = Path(req.video_path.strip().strip('"')).resolve()
+    if not vp.exists() or not vp.is_file():
+        raise HTTPException(status_code=404, detail=f"Video file not found: {vp}")
+    with _analyze_lock:
+        if _analyze_state["status"] == "RUNNING":
+            raise HTTPException(status_code=409, detail="Video analysis is already running.")
+        _analyze_stop_event.clear()
+        _analyze_state["status"] = "RUNNING"
+        _analyze_state["stage"] = "Starting video analysis..."
+        _analyze_state["progress"] = 1.0
+        _analyze_state["error"] = None
+        _analyze_state["result"] = None
+
+    t = threading.Thread(target=_run_analyze_bg, args=(req,), daemon=True)
+    t.start()
+    return {"ok": True, "status": "RUNNING"}
+
+
+@app.get("/api/analyze/status")
+def api_analyze_status() -> dict[str, Any]:
+    with _analyze_lock:
+        return dict(_analyze_state)
+
+
+@app.post("/api/analyze/stop")
+def api_analyze_stop() -> dict[str, Any]:
+    _analyze_stop_event.set()
+    return {"ok": True, "status": "STOPPING"}
 
 
 # ---------------- Utility Endpoints ----------------

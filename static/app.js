@@ -1758,38 +1758,89 @@
       });
     });
 
+    let analyzePollTimer = null;
+
+    const setAnalyzeRunningUI = (running) => {
+      const btn = $('btn-run-analyze');
+      const stopBtn = $('btn-stop-analyze');
+      const card = $('analyze-progress-card');
+      btn.disabled = running;
+      btn.textContent = running ? 'Analyzing...' : 'Analyze Video';
+      stopBtn.classList.toggle('hidden', !running);
+      if (running) card.classList.remove('hidden');
+    };
+
+    const pollAnalyzeStatus = async () => {
+      try {
+        const st = await apiJson('/api/analyze/status');
+        $('analyze-progress-stage').textContent = st.stage || 'Working...';
+        const pct = Math.max(0, Math.min(100, Number(st.progress || 0)));
+        $('analyze-progress-pct').textContent = `${pct.toFixed(0)}%`;
+        $('analyze-progress-bar').style.width = `${pct}%`;
+
+        if (st.status === 'COMPLETED' && st.result) {
+          clearInterval(analyzePollTimer);
+          analyzePollTimer = null;
+          setAnalyzeRunningUI(false);
+          state.analyze.result = st.result;
+          renderAnalyzeResults();
+          showToast(`Analyzed ${st.result.total_scenes} scenes (${st.result.fight_scenes} FIGHT, ${st.result.calm_scenes} CALM)`, 'success');
+        } else if (st.status === 'ERROR') {
+          clearInterval(analyzePollTimer);
+          analyzePollTimer = null;
+          setAnalyzeRunningUI(false);
+          showToast(st.error || 'Analysis failed', 'error');
+        } else if (st.status === 'STOPPED') {
+          clearInterval(analyzePollTimer);
+          analyzePollTimer = null;
+          setAnalyzeRunningUI(false);
+          showToast('Video analysis stopped', 'amber');
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    $('btn-stop-analyze').addEventListener('click', async () => {
+      try {
+        await apiJson('/api/analyze/stop', { method: 'POST' });
+        $('analyze-progress-stage').textContent = 'Stopping...';
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
     $('btn-run-analyze').addEventListener('click', async () => {
       const videoPath = $('analyze-video-path').value.trim();
       if (!videoPath) {
         showToast('Enter a Reference / Story Video path', 'amber');
         return;
       }
-      const btn = $('btn-run-analyze');
-      btn.disabled = true;
-      btn.textContent = 'Analyzing...';
+      setAnalyzeRunningUI(true);
+      $('analyze-progress-stage').textContent = 'Starting video analysis...';
+      $('analyze-progress-pct').textContent = '1%';
+      $('analyze-progress-bar').style.width = '1%';
       try {
         const startSec = parseTimestampInput($('analyze-start').value) ?? 0.0;
         const endRaw = $('analyze-end').value.trim();
         const endSec = endRaw ? parseTimestampInput(endRaw) : null;
-        const res = await apiJson('/api/analyze/run', {
+        await apiJson('/api/analyze/run', {
           method: 'POST',
           body: JSON.stringify({
             video_path: videoPath,
             threshold: parseFloat($('analyze-threshold').value || '0.28'),
             sync_audio: state.analyze.syncAudio,
-            model_size: $('whisper-model-select')?.value || 'small',
+            model_size: $('analyze-model-select')?.value || 'tiny',
             start_sec: startSec,
             end_sec: endSec,
           }),
         });
-        state.analyze.result = res;
-        renderAnalyzeResults();
-        showToast(`Analyzed ${res.total_scenes} scenes (${res.fight_scenes} FIGHT, ${res.calm_scenes} CALM)`, 'success');
+        if (analyzePollTimer) clearInterval(analyzePollTimer);
+        analyzePollTimer = setInterval(pollAnalyzeStatus, 1200);
+        pollAnalyzeStatus();
       } catch (err) {
+        setAnalyzeRunningUI(false);
         showToast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Analyze Video';
       }
     });
 
