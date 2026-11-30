@@ -1,0 +1,89 @@
+# Ember Studio — 3-Page Dark Studio WebUI (V2)
+
+**Ember Studio** is a local, GPU-accelerated video rendering & audio-to-scene alignment studio built for Windows + NVIDIA NVENC GPUs (tuned for 6 GB VRAM laptops such as GTX 1660 Ti Max-Q / Ryzen 7 4800H). It upgrades single-script rendering into a clean, **3-page dark studio web application** powered by **FastAPI**, **WebSockets**, **faster-whisper**, and **FFmpeg (`h264_nvenc`)**.
+
+---
+
+## How It Works
+
+Ember Studio splits long-form narrated panel/scene video production into three dedicated views:
+
+### 1. Whisper Audio-to-Scene Matcher (`/whisper`)
+![Whisper Audio-to-Scene Matcher](docs/images/page1_whisper.png)
+
+- **Inputs**: Load a voiceover audio file (`.mp3` / `.wav`), a folder of ordered scene images, and an optional script/prompts `.txt` file.
+- **Word-Level Alignment (`whisper_matcher.py`)**: Runs `faster-whisper` (`small` default, `medium` optional) with `word_timestamps=True` and `vad_filter=True` in an isolated child subprocess, then performs monotonic sequence alignment (`>= 2.0s` minimum scene duration, gap-free coverage from `0.00s` to exact audio end).
+- **Interactive Timeline**: Displays an amber-to-cyan audio waveform above scrollable scene thumbnails with click-to-adjust start timestamps and confidence badges (green `>= 75%`, amber `< 75%`).
+- **6 GB VRAM Safety**: Immediately unloads Whisper and clears CUDA cache (`del model; gc.collect(); torch.cuda.empty_cache()`) before any NVENC rendering begins. Automatically falls back to CPU (`int8`) if CUDA libraries (e.g., `cublas64_12.dll`) are unavailable.
+
+---
+
+### 2. NVENC Multi-Core Render Monitor (`/render`)
+![NVENC Multi-Core Render Monitor](docs/images/page2_render.png)
+
+- **Multi-Worker NVENC (`render_engine.py`)**: Defaults to **`max_workers = 5`** (adjustable `1–6`) to render 16:9 1080p (`1920x1080`) Ken Burns motion segments via `h264_nvenc`, stitches them into 25-scene batches with `0.30s` `smoothright` transitions, and muxes the final AAC audio track.
+- **Live Telemetry (`/ws/telemetry`)**: Pushes 1-second updates over WebSocket to drive the 4 KPI cards (**Speed `seg/min`**, **Active Workers**, **ETA**, **GPU NVENC % & RAM GB**), glowing Chart.js speed-over-time graph, and per-worker progress rows (`Worker 01`–`Worker 05`).
+- **Auto-Heal & Session-Limit Fallback**: Detects FFmpeg NVENC concurrent session or VRAM errors (`OpenEncodeSessionEx failed`, `incompatible client key`, `out of memory`), automatically reduces concurrency by 1 (`5 -> 4`), and retries failed segments seamlessly.
+
+---
+
+### 3. Auto-Render Batch Queue (`/queue`)
+![Auto-Render Batch Queue](docs/images/page3_queue.png)
+
+- **Hands-Free Overnight Chaining (`queue_manager.py`)**: Persists jobs to `render_queue.json` and runs a background queue worker thread.
+- **Automatic 2-Stage Execution**: When **Auto-Start Next Job When Done** is `ON`, completing a job automatically picks the next `QUEUED` project, runs **Stage 1 (Whisper Sync)** if `matched_timeline.json` does not exist yet, frees VRAM, and launches **Stage 2 (NVENC Render)**.
+- **Drag-and-Drop Reordering**: Reorder queued projects directly in the UI, monitor live `RENDERING NOW` speed pills, and click **Open Folder** on `COMPLETED` jobs to open the output directory in Windows Explorer.
+
+---
+
+## Project Structure
+
+```text
+ember_studio/
+├── server.py                  # FastAPI + Uvicorn server, REST APIs, and /ws/telemetry
+├── whisper_matcher.py         # faster-whisper word alignment + 6GB VRAM cleanup
+├── render_engine.py           # 5-worker NVENC renderer, nvidia-smi/psutil telemetry, auto-fallback
+├── queue_manager.py           # Persistent render_queue.json + background auto-chaining worker
+├── launch_ember_studio.bat    # One-click Windows launcher
+├── requirements.txt           # Python dependencies
+├── docs/images/               # UI screenshots
+└── static/
+    ├── index.html             # 3-page SPA shell (Tailwind CSS CDN + Chart.js CDN)
+    ├── styles.css             # Obsidian (#0B0E14) & Ember Amber (#F59E0B) studio theme
+    └── app.js                 # Client-side routing, waveform, WebSocket telemetry, drag-drop queue
+```
+
+---
+
+## Quick Start (Windows)
+
+### Prerequisites
+- **Python 3.11+**
+- **FFmpeg & FFprobe** in `PATH` (with `h264_nvenc` support for GPU rendering)
+- **NVIDIA GPU** (6 GB+ VRAM recommended)
+
+### Install & Run
+```powershell
+pip install -r requirements.txt
+python server.py
+```
+Or double-click `launch_ember_studio.bat` and open **http://127.0.0.1:8000** in your browser.
+
+---
+
+## API Overview
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/api/whisper/run` | `POST` | Run Whisper alignment and generate `matched_timeline.json` |
+| `/api/whisper/timeline` | `GET` / `POST` | Load or save manual timestamp adjustments |
+| `/api/render/start` | `POST` | Start multi-worker NVENC render from a timeline |
+| `/api/render/stop` | `POST` | Stop active render job |
+| `/api/render/config` | `POST` | Update `max_workers` (1–6), `auto_heal`, `auto_fallback` |
+| `/api/render/status` | `GET` | Current render state, worker rows, GPU/RAM metrics |
+| `/ws/telemetry` | `WS` | 1-second live telemetry stream |
+| `/api/queue/list` | `GET` | List queued, active, and completed jobs |
+| `/api/queue/add` | `POST` | Add a new project to `render_queue.json` |
+| `/api/queue/reorder` | `POST` | Persist drag-and-drop queue order |
+| `/api/queue/toggle-auto` | `POST` | Toggle `auto_start_next` |
+| `/api/open-folder` | `POST` | Open output directory in Windows Explorer |

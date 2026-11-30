@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ember Studio — NVENC Video &amp; Whisper Sync</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#0B0E14',
+            sidebar: '#0F131C',
+            card: '#131823',
+            borderSubtle: '#1E2430',
+            ember: '#F59E0B',
+            emeraldStudio: '#10B981',
+            cyanStudio: '#06B6D4',
+            indigoStudio: '#6366F1',
+          },
+          fontFamily: {
+            sans: ['Inter', 'Segoe UI', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="bg-[#0B0E14] text-slate-100 min-h-screen flex">
+
+  <!-- Persistent 240px Left Sidebar -->
+  <aside class="w-[240px] shrink-0 bg-[#0F131C] border-r border-[#1E2430] flex flex-col justify-between min-h-screen sticky top-0 h-screen select-none">
+    <div>
+      <!-- Brand Header -->
+      <div class="px-5 pt-6 pb-6 flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shadow-[0_0_16px_rgba(245,158,11,0.25)]">
+          <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.76 2.13a.75.75 0 0 0-1.15.27c-.9 1.72-2.25 3.1-3.52 4.4C6.3 8.63 4.5 10.48 4.5 14a7.5 7.5 0 0 0 15 0c0-2.66-1.14-4.96-2.46-6.77a16.8 16.8 0 0 0-4.28-5.1ZM12 19.5a4.25 4.25 0 0 1-4.25-4.25c0-1.78.83-3.03 2.1-4.46.72-.81 1.5-1.64 2.18-2.6.64.94 1.38 1.78 2.08 2.63 1.24 1.49 2.14 2.75 2.14 4.43A4.25 4.25 0 0 1 12 19.5Z"/>
+          </svg>
+        </div>
+        <div class="tracking-wide text-[15px] leading-none">
+          <span class="font-bold text-white">EMBER</span>
+          <span class="font-normal text-slate-400 ml-1">STUDIO</span>
+        </div>
+      </div>
+
+      <!-- Navigation -->
+      <nav class="px-3 space-y-1.5" aria-label="Primary Navigation">
+        <a href="#/whisper" data-route="whisper" class="nav-item active" id="nav-whisper">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span>1. Whisper Sync</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
+
+        <a href="#/render" data-route="render" class="nav-item" id="nav-render">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+              <line x1="12" y1="17" x2="12" y2="21"></line>
+            </svg>
+            <span>2. Render Monitor</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
+
+        <a href="#/queue" data-route="queue" class="nav-item" id="nav-queue">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="4" rx="1"></rect>
+              <rect x="3" y="10" width="18" height="4" rx="1"></rect>
+              <rect x="3" y="16" width="12" height="4" rx="1"></rect>
+            </svg>
+            <span>3. Auto Queue</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
+      </nav>
+    </div>
+
+    <!-- Sidebar Footer Status -->
+    <div class="px-4 py-4 border-t border-[#1E2430]">
+      <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#131823]/70 border border-[#1E2430]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-7 h-7 rounded-full bg-slate-800 border border-[#283142] flex items-center justify-center text-xs font-semibold text-amber-400 shrink-0">
+            ES
+          </div>
+          <div class="truncate">
+            <div id="sidebar-status-label" class="text-xs font-medium text-slate-200 truncate">Online</div>
+            <div id="sidebar-status-sub" class="text-[11px] text-slate-500 font-mono-num truncate">Idle • Ready</div>
+          </div>
+        </div>
+        <span id="sidebar-status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 live-dot shrink-0"></span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 min-w-0 bg-[#0B0E14] px-7 py-6 overflow-y-auto">
+
+    <!-- ==================== PAGE 1: WHISPER SYNC ==================== -->
+    <section id="page-whisper" class="page-view max-w-[1360px] mx-auto space-y-5">
+      <!-- Header -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Whisper Audio-to-Scene Matcher</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Audio to Scene Panel Matcher</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 bg-[#131823] border border-[#1E2430] rounded-lg px-3 py-1.5 text-xs">
+            <span class="text-slate-400">Model:</span>
+            <select id="whisper-model-select" class="bg-transparent text-slate-100 font-medium focus:outline-none cursor-pointer">
+              <option value="small" class="bg-[#0F131C]">small (Fast • 6GB Safe)</option>
+              <option value="medium" class="bg-[#0F131C]">medium (High Accuracy)</option>
+            </select>
+          </div>
+          <button id="btn-run-whisper" class="px-4 py-2 rounded-lg bg-[#131823] hover:bg-[#192030] border border-amber-500/40 text-amber-400 text-sm font-medium flex items-center gap-2 transition cursor-pointer">
+            <svg id="whisper-run-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+            </svg>
+            <span id="whisper-run-text">Run Whisper Sync</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Top Row: 3 Input Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Card 1: Voiceover Audio -->
+        <div id="dropzone-audio" class="dropzone-card p-5 relative cursor-pointer flex flex-col items-center justify-center text-center min-h-[152px]">
+          <input type="file" id="file-input-audio" accept=".mp3,.wav,.m4a,.ogg,.flac" class="hidden" />
+          <div class="w-10 h-10 rounded-lg bg-[#0F131C] border border-[#1E2430] flex items-center justify-center mb-3 text-slate-400">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <path d="M12 18v-6"></path>
+              <path d="M9.5 14.5 12 12l2.5 2.5"></path>
+            </svg>
+          </div>
+          <div class="text-sm font-semibold text-white">Voiceover Audio <span class="text-slate-400 font-normal">.MP3 / .WAV</span></div>
+          <div id="audio-card-sub" class="text-xs text-slate-400 mt-1 max-w-full truncate px-2">Drag-and-drop or click to set path</div>
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
+            <input id="input-audio-path" type="text" placeholder="c:\path\to\voiceover.mp3" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          </div>
+          <span id="badge-audio-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </span>
+        </div>
+
+        <!-- Card 2: Scene Images Folder -->
+        <div id="dropzone-images" class="dropzone-card p-5 relative cursor-pointer flex flex-col items-center justify-center text-center min-h-[152px]">
+          <div class="w-10 h-10 rounded-lg bg-[#0F131C] border border-[#1E2430] flex items-center justify-center mb-3 text-slate-400">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              <path d="M12 11v6"></path>
+              <path d="m9.5 13.5 2.5-2.5 2.5 2.5"></path>
+            </svg>
+          </div>
+          <div class="text-sm font-semibold text-white">Scene Images Folder</div>
+          <div id="images-card-sub" class="text-xs text-slate-400 mt-1">Enter folder path to scan panels</div>
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
+            <input id="input-images-dir" type="text" placeholder="c:\path\to\scenes_folder" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          </div>
+          <span id="badge-images-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </span>
+        </div>
+
+        <!-- Card 3: Prompts / Script (.TXT) -->
+        <div id="dropzone-script" class="dropzone-card p-5 relative cursor-pointer flex flex-col items-center justify-center text-center min-h-[152px]">
+          <input type="file" id="file-input-script" accept=".txt,.md,.srt" class="hidden" />
+          <div class="w-10 h-10 rounded-lg bg-[#0F131C] border border-[#1E2430] flex items-center justify-center mb-3 text-slate-400">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="14" y2="17"></line>
+            </svg>
+          </div>
+          <div class="text-sm font-semibold text-white">Prompts / Script <span class="text-slate-400 font-normal">.TXT</span></div>
+          <div id="script-card-sub" class="text-xs text-slate-400 mt-1">Optional • Drag-and-drop or local path</div>
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
+            <input id="input-script-path" type="text" placeholder="Optional: c:\path\to\script.txt" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          </div>
+          <span id="badge-script-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </span>
+        </div>
+      </div>
+
+      <!-- Middle Timeline Strip: Waveform + Scrollable Scene Thumbnails -->
+      <div class="studio-card p-5 space-y-5">
+        <!-- Waveform Canvas -->
+        <div class="relative bg-[#0B0E14] border border-[#1E2430] rounded-xl p-3">
+          <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono-num mb-1.5 px-1">
+            <span>00:00.0</span>
+            <span id="waveform-status-text" class="text-slate-400">Load audio &amp; scenes, then run Whisper Sync</span>
+            <span id="waveform-end-time">00:00.0</span>
+          </div>
+          <canvas id="whisper-waveform" class="w-full h-[126px] block cursor-pointer"></canvas>
+        </div>
+
+        <!-- Horizontal Scrollable Scene Panel Thumbnails -->
+        <div id="whisper-scenes-strip" class="flex gap-4 overflow-x-auto pb-3 min-h-[200px] items-start">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </div>
+
+      <!-- Bottom Action Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+        <div class="flex flex-wrap items-center gap-3 text-sm text-slate-400">
+          <span>Match accuracy: <strong id="whisper-accuracy" class="text-cyan-400 font-mono-num">--</strong></span>
+          <span class="text-slate-600">•</span>
+          <span>Total scenes: <strong id="whisper-scene-count" class="text-amber-400 font-mono-num">0</strong></span>
+          <span class="text-slate-600">•</span>
+          <span>Audio duration: <strong id="whisper-duration" class="text-slate-200 font-mono-num">00:00</strong></span>
+          <span class="text-slate-600">•</span>
+          <span>Sync status: <strong id="whisper-sync-status" class="text-amber-400">Ready</strong></span>
+        </div>
+        <button id="btn-lock-send" class="px-5 py-2.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 shadow-[0_0_22px_rgba(245,158,11,0.28)] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+          <span>Lock Timestamps &amp; Send to Renderer</span>
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: RENDER MONITOR ==================== -->
+    <section id="page-render" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <!-- Header -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3.5">
+          <h1 class="text-[24px] font-bold tracking-tight text-white">2. NVENC Multi-Core Render Monitor</h1>
+          <span id="render-active-pill" class="px-2.5 py-0.5 rounded-md text-xs font-mono-num font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            IDLE [0/5]
+          </span>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button id="btn-start-render" class="px-4 py-2 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm transition cursor-pointer">
+            Start Render
+          </button>
+          <button id="btn-stop-render" class="hidden px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/40 font-semibold text-sm transition cursor-pointer">
+            Stop Render
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Grid: Left/Center Monitor + Right Config Panel -->
+      <div class="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-4 items-start">
+        <!-- Left/Center Column -->
+        <div class="space-y-4 min-w-0">
+          <!-- Top 4 KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <!-- KPI 1: Speed -->
+            <div class="studio-card p-4 border-amber-500/30 bg-gradient-to-br from-amber-500/[0.07] to-[#131823]">
+              <div class="text-xs text-slate-400 font-medium">Speed</div>
+              <div class="mt-1 flex items-baseline gap-1.5">
+                <span id="kpi-speed" class="text-[30px] leading-none font-bold text-amber-400 font-mono-num">0.0</span>
+                <span class="text-xs text-amber-400/80 font-medium">seg/min</span>
+              </div>
+              <div class="mt-2 h-7">
+                <canvas id="kpi-sparkline" class="w-full h-full"></canvas>
+              </div>
+            </div>
+
+            <!-- KPI 2: Active Workers -->
+            <div class="studio-card p-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-400 font-medium">Active Workers</span>
+                <span id="kpi-workers-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+              </div>
+              <div class="mt-2 flex items-baseline gap-1.5">
+                <span id="kpi-workers-active" class="text-[30px] leading-none font-bold text-white font-mono-num">0</span>
+                <span id="kpi-workers-max" class="text-xl text-slate-500 font-mono-num">/ 5</span>
+              </div>
+              <div id="kpi-workers-sub" class="mt-2 text-xs text-slate-400">Standby</div>
+            </div>
+
+            <!-- KPI 3: ETA -->
+            <div class="studio-card p-4">
+              <div class="text-xs text-slate-400 font-medium">ETA</div>
+              <div id="kpi-eta" class="mt-2 text-[28px] leading-none font-bold text-white font-mono-num">--:--</div>
+              <div id="kpi-eta-sub" class="mt-2 text-xs text-slate-400 font-mono-num">0 / 0 segments</div>
+            </div>
+
+            <!-- KPI 4: GPU NVENC & RAM -->
+            <div class="studio-card p-4">
+              <div class="text-xs text-slate-400 font-medium">GPU NVENC</div>
+              <div class="mt-1.5 text-sm font-semibold text-white font-mono-num">
+                <span id="kpi-gpu">0%</span>
+                <span class="text-slate-600 mx-1">|</span>
+                <span class="text-slate-300 font-normal">RAM:</span>
+                <span id="kpi-ram">0.0 GB</span>
+              </div>
+              <div class="mt-2.5 space-y-1.5">
+                <div id="gpu-seg-meter" class="seg-meter"></div>
+                <div id="ram-seg-meter" class="seg-meter"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Middle Row: Speed Graph + Active NVENC Workers -->
+          <div class="grid grid-cols-1 xl:grid-cols-[1.05fr_1fr] gap-4">
+            <!-- Speed Over Time Chart -->
+            <div class="studio-card p-5 flex flex-col">
+              <div class="mb-3">
+                <div class="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">Segment Speed Over Time (SEG/MIN)</div>
+                <div id="chart-subtitle" class="text-xs text-slate-500 mt-0.5 font-mono-num">Live 2s telemetry stream</div>
+              </div>
+              <div class="relative flex-1 min-h-[290px]">
+                <canvas id="render-speed-chart"></canvas>
+              </div>
+            </div>
+
+            <!-- Active NVENC Workers List -->
+            <div class="studio-card p-5 flex flex-col">
+              <div class="flex items-center justify-between mb-3">
+                <div class="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">Active NVENC Workers</div>
+                <span id="overall-render-pct" class="text-xs font-mono-num text-amber-400 font-semibold">0%</span>
+              </div>
+              <div id="workers-list" class="space-y-3.5 flex-1">
+                <!-- Populated dynamically for Worker 01..05 -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Configuration Panel -->
+        <aside class="studio-card p-5 space-y-5">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase mb-3">Configuration</div>
+            <div class="w-full py-2 px-3 rounded-lg bg-[#0B0E14] border border-[#1E2430] text-center text-xs font-medium text-slate-200 font-mono-num">
+              16:9 1080p NVENC
+            </div>
+          </div>
+
+          <!-- Max Workers Slider -->
+          <div class="pt-1 border-t border-[#1E2430]">
+            <div class="flex items-center justify-between text-xs mb-2.5 pt-2">
+              <span class="text-slate-300 font-medium">Max Workers</span>
+              <span id="config-max-workers-val" class="font-mono-num font-bold text-white">5</span>
+            </div>
+            <input id="slider-max-workers" type="range" min="1" max="6" value="5" class="ember-slider" />
+            <div class="flex items-center justify-between text-[11px] text-slate-500 mt-1.5">
+              <span>1</span>
+              <span>Default: 5</span>
+              <span>6</span>
+            </div>
+          </div>
+
+          <!-- Toggles -->
+          <div class="space-y-3.5 pt-2 border-t border-[#1E2430]">
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <div>
+                <div class="text-xs font-medium text-slate-200">Auto-Heal Errors</div>
+                <div class="text-[11px] text-slate-500">Retry failed seg once</div>
+              </div>
+              <button id="toggle-auto-heal" type="button" class="ember-toggle on" aria-pressed="true">
+                <span class="ember-toggle-knob"></span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-medium text-slate-200">Auto-Fallback to 4</div>
+                <div class="text-[11px] text-slate-500">On VRAM / session limit</div>
+              </div>
+              <button id="toggle-auto-fallback" type="button" class="ember-toggle on" aria-pressed="true">
+                <span class="ember-toggle-knob"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Project Info -->
+          <div class="pt-3 border-t border-[#1E2430] space-y-2">
+            <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Current Job</div>
+            <div id="render-job-name" class="text-xs font-medium text-slate-200 truncate">No active render</div>
+            <div class="w-full h-1.5 rounded-full bg-[#0B0E14] overflow-hidden">
+              <div id="render-overall-bar" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <div id="render-job-output" class="text-[11px] text-slate-500 font-mono-num truncate">Output: --</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 3: AUTO QUEUE ==================== -->
+    <section id="page-queue" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <!-- Top Header Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 3</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Auto-Render Batch Queue</h1>
+        </div>
+        <div class="flex flex-wrap items-center gap-3.5">
+          <!-- Auto-Start Next Toggle -->
+          <div class="flex items-center gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-3.5 py-2">
+            <button id="toggle-auto-next" type="button" class="ember-toggle on" aria-pressed="true">
+              <span class="ember-toggle-knob"></span>
+            </button>
+            <span class="text-xs font-medium text-slate-300">
+              Auto-Start Next Job When Done:
+              <strong id="auto-next-label" class="text-amber-400 ml-1">ON</strong>
+            </span>
+          </div>
+
+          <!-- + Add Project to Queue -->
+          <button id="btn-open-add-modal" class="px-4 py-2.5 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-sm font-medium text-white flex items-center gap-2 transition cursor-pointer">
+            <span class="text-amber-400 font-bold text-base leading-none">+</span>
+            <span>Add Project to Queue</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Queue List -->
+      <div id="queue-list" class="space-y-3.5">
+        <!-- Populated dynamically by app.js -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL: ADD PROJECT TO QUEUE ==================== -->
+  <div id="modal-add-queue" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#0F131C] border border-[#1E2430] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#1E2430] flex items-center justify-between">
+        <h2 class="text-base font-semibold text-white">Add Project to Auto Queue</h2>
+        <button id="btn-close-add-modal" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="form-add-queue" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Project Name</label>
+          <input id="q-name" type="text" required placeholder="e.g. Story 4 - Part 1 (Ash-Pine Peak)" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Voiceover Audio (.MP3 / .WAV)</label>
+          <input id="q-audio" type="text" required placeholder="c:\video file\Story_4\voiceover.mp3" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folder</label>
+          <input id="q-images" type="text" required placeholder="c:\video file\Story_4\images" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Prompts / Script (.TXT) <span class="text-slate-500">(Optional)</span></label>
+          <input id="q-script" type="text" placeholder="c:\video file\Story_4\prompts.txt" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Output Folder</label>
+          <input id="q-output" type="text" required placeholder="c:\video file\Story_4\output" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+        <div class="flex items-center justify-between pt-1">
+          <div>
+            <div class="text-xs font-medium text-slate-200">Run Whisper Sync automatically</div>
+            <div class="text-[11px] text-slate-500">Generates matched_timeline.json &amp; frees VRAM before render</div>
+          </div>
+          <button id="q-run-whisper" type="button" class="ember-toggle on" aria-pressed="true">
+            <span class="ember-toggle-knob"></span>
+          </button>
+        </div>
+        <div class="pt-3 flex items-center justify-end gap-2.5 border-t border-[#1E2430]">
+          <button type="button" id="btn-cancel-add-modal" class="px-4 py-2 rounded-lg bg-[#131823] hover:bg-[#1E2430] text-xs font-medium text-slate-300 cursor-pointer">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] text-xs font-semibold cursor-pointer">Add to Queue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

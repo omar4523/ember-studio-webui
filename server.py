@@ -1,0 +1,428 @@
+"""FastAPI + Uvicorn server for Ember Studio WebUI V2."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import shutil
+import sys
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+APP_DIR = Path(__file__).resolve().parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from queue_manager import QueueManager, open_folder_in_explorer
+from render_engine import RenderEngine
+from whisper_matcher import IMAGE_EXTS, compute_waveform, probe_audio_duration, run_whisper_match
+
+STATIC_DIR = APP_DIR / "static"
+UPLOAD_DIR = APP_DIR / "_uploads"
+QUEUE_FILE = APP_DIR / "render_queue.json"
+DEFAULT_BROWSE_ROOT = Path(r"c:\video file")
+
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+engine = RenderEngine()
+queue_mgr = QueueManager(engine=engine, queue_file=QUEUE_FILE)
+
+# In-memory cache of the most recent Whisper timeline result for Page 1 -> Page 2 handoff
+_latest_whisper_state: dict[str, Any] = {}
+
+app = FastAPI(title="Ember Studio WebUI V2", version="2.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+# ---------------- Pydantic Request Models ----------------
+class WhisperRunReq(BaseModel):
+    audio_path: str
+    images_dir: str
+    prompt_path: str | None = ""
+    output_dir: str | None = ""
+    model_size: str = "small"
+    no_shake: bool = False
+
+
+class WhisperSaveReq(BaseModel):
+    timeline_path: str | None = ""
+    audio_path: str | None = ""
+    images_dir: str | None = ""
+    audio_duration: float | None = None
+    scenes: list[dict[str, Any]]
+
+
+class RenderStartReq(BaseModel):
+    timeline_path: str | None = ""
+    audio_path: str
+    output_dir: str | None = ""
+    output_name: str | None = ""
+    project_name: str | None = "Ember Project"
+    max_workers: int | None = None
+    auto_heal: bool | None = None
+    auto_fallback: bool | None = None
+    no_shake: bool = False
+
+
+class RenderConfigReq(BaseModel):
+    max_workers: int | None = None
+    auto_heal: bool | None = None
+    auto_fallback: bool | None = None
+
+
+class QueueAddReq(BaseModel):
+    project_name: str
+    audio_path: str
+    images_dir: str
+    prompt_path: str | None = ""
+    output_dir: str | None = ""
+    timeline_path: str | None = ""
+    run_whisper: bool = True
+    model_size: str = "small"
+    no_shake: bool = False
+
+
+class QueueRemoveReq(BaseModel):
+    id: str
+
+
+class QueueReorderReq(BaseModel):
+    ordered_ids: list[str]
+
+
+class QueueToggleAutoReq(BaseModel):
+    auto_start_next: bool | None = None
+
+
+class OpenFolderReq(BaseModel):
+    path: str
+
+
+# ---------------- SPA Routes ----------------
+def _serve_spa() -> FileResponse:
+    idx = STATIC_DIR / "index.html"
+    if not idx.exists():
+        raise HTTPException(status_code=404, detail="Frontend static/index.html not found")
+    return FileResponse(idx)
+
+
+@app.get("/")
+@app.get("/whisper")
+@app.get("/render")
+@app.get("/queue")
+def spa_routes() -> FileResponse:
+    return _serve_spa()
+
+
+# ---------------- Page 1: Whisper Endpoints ----------------
+@app.post("/api/whisper/upload")
+async def api_whisper_upload(
+    file: UploadFile = File(...),
+    kind: str = Form("audio"),
+) -> dict[str, Any]:
+    safe_name = Path(file.filename or "upload.bin").name
+    dest = UPLOAD_DIR / safe_name
+    with dest.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    info: dict[str, Any] = {
+        "ok": True,
+        "kind": kind,
+        "path": str(dest.resolve()),
+        "filename": safe_name,
+        "size": dest.stat().st_size,
+    }
+    if kind == "audio" or dest.suffix.lower() in {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}:
+        try:
+            info["duration"] = round(probe_audio_duration(dest), 3)
+        except Exception:
+            info["duration"] = 0.0
+    return info
+
+
+@app.post("/api/whisper/run")
+async def api_whisper_run(req: WhisperRunReq) -> dict[str, Any]:
+    try:
+        engine.set_stage("WHISPER", project_name=Path(req.images_dir).name)
+        result = await asyncio.to_thread(
+            run_whisper_match,
+            audio_path=req.audio_path,
+            images_dir=req.images_dir,
+            prompt_path=req.prompt_path or None,
+            output_dir=req.output_dir or None,
+            model_size=req.model_size,
+            no_shake=req.no_shake,
+        )
+        _latest_whisper_state.clear()
+        _latest_whisper_state.update(result)
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        if engine.status == "WHISPER":
+            engine.set_stage("IDLE")
+
+
+@app.get("/api/whisper/timeline")
+def api_whisper_get_timeline(path: str | None = Query(None)) -> dict[str, Any]:
+    if path and path.strip():
+        p = Path(path).resolve()
+        if not p.exists():
+            raise HTTPException(status_code=404, detail=f"Timeline not found: {p}")
+        scenes = json.loads(p.read_text(encoding="utf-8"))
+        dur = max((float(s.get("end", 0.0)) for s in scenes), default=0.0)
+        acc = round(sum(float(s.get("confidence", 0.85)) for s in scenes) / max(1, len(scenes)), 3)
+        return {
+            "ok": True,
+            "timeline_path": str(p),
+            "audio_duration": dur,
+            "total_scenes": len(scenes),
+            "match_accuracy": acc,
+            "vram_released": True,
+            "waveform": _latest_whisper_state.get("waveform", [0.25] * 120),
+            "scenes": scenes,
+        }
+    if _latest_whisper_state:
+        return _latest_whisper_state
+    return {"ok": False, "error": "No active timeline loaded yet", "scenes": []}
+
+
+@app.post("/api/whisper/timeline")
+def api_whisper_save_timeline(req: WhisperSaveReq) -> dict[str, Any]:
+    tl_path_str = req.timeline_path or _latest_whisper_state.get("timeline_path")
+    if not tl_path_str:
+        base_dir = Path(req.images_dir).resolve().parent if req.images_dir else APP_DIR
+        tl_path = base_dir / "matched_timeline.json"
+    else:
+        tl_path = Path(tl_path_str).resolve()
+
+    tl_path.parent.mkdir(parents=True, exist_ok=True)
+    scenes = req.scenes
+    for i, s in enumerate(scenes):
+        st = float(s.get("start", 0.0))
+        en = float(s.get("end", st + 2.0))
+        s["index"] = i + 1
+        s["start"] = round(st, 3)
+        s["end"] = round(en, 3)
+        s["duration"] = round(max(0.1, en - st), 3)
+
+    tl_path.write_text(json.dumps(scenes, indent=2), encoding="utf-8")
+    acc = round(sum(float(s.get("confidence", 0.9)) for s in scenes) / max(1, len(scenes)), 3)
+    dur = req.audio_duration or max((float(s.get("end", 0.0)) for s in scenes), default=0.0)
+
+    _latest_whisper_state.update({
+        "ok": True,
+        "timeline_path": str(tl_path),
+        "audio_path": req.audio_path or _latest_whisper_state.get("audio_path", ""),
+        "images_dir": req.images_dir or _latest_whisper_state.get("images_dir", ""),
+        "audio_duration": dur,
+        "total_scenes": len(scenes),
+        "match_accuracy": acc,
+        "scenes": scenes,
+    })
+    return {
+        "ok": True,
+        "timeline_path": str(tl_path),
+        "total_scenes": len(scenes),
+        "match_accuracy": acc,
+    }
+
+
+# ---------------- Page 2: Render Endpoints ----------------
+@app.post("/api/render/start")
+def api_render_start(req: RenderStartReq) -> dict[str, Any]:
+    tl_path = req.timeline_path or _latest_whisper_state.get("timeline_path", "")
+    if not tl_path or not Path(tl_path).exists():
+        raise HTTPException(status_code=400, detail="Valid timeline_path is required")
+    if not Path(req.audio_path).exists():
+        raise HTTPException(status_code=404, detail=f"Audio file not found: {req.audio_path}")
+
+    out_dir = req.output_dir.strip() if req.output_dir and req.output_dir.strip() else str(Path(tl_path).parent / "output")
+    scenes = json.loads(Path(tl_path).read_text(encoding="utf-8"))
+    try:
+        job_id = engine.start_async(
+            timeline_path=tl_path,
+            audio_path=req.audio_path,
+            output_dir=out_dir,
+            output_name=req.output_name,
+            project_name=req.project_name or "Ember Project",
+            max_workers=req.max_workers,
+            auto_heal=req.auto_heal,
+            auto_fallback=req.auto_fallback,
+            no_shake=req.no_shake,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "status": "RENDERING",
+        "total_segments": len(scenes),
+        "total_batches": (len(scenes) + 24) // 25,
+    }
+
+
+@app.post("/api/render/stop")
+def api_render_stop() -> dict[str, Any]:
+    engine.stop()
+    return {"ok": True, "status": "STOPPING"}
+
+
+@app.post("/api/render/config")
+def api_render_config(req: RenderConfigReq) -> dict[str, Any]:
+    cfg = engine.set_config(
+        max_workers=req.max_workers,
+        auto_heal=req.auto_heal,
+        auto_fallback=req.auto_fallback,
+    )
+    return {"ok": True, "config": cfg}
+
+
+@app.get("/api/render/status")
+def api_render_status() -> dict[str, Any]:
+    return engine.get_status()
+
+
+# ---------------- Page 3: Queue Endpoints ----------------
+@app.get("/api/queue/list")
+def api_queue_list() -> dict[str, Any]:
+    return queue_mgr.get_list()
+
+
+@app.post("/api/queue/add")
+def api_queue_add(req: QueueAddReq) -> dict[str, Any]:
+    item = queue_mgr.add_item(
+        project_name=req.project_name,
+        audio_path=req.audio_path,
+        images_dir=req.images_dir,
+        output_dir=req.output_dir or "",
+        prompt_path=req.prompt_path or "",
+        timeline_path=req.timeline_path or "",
+        run_whisper=req.run_whisper,
+        model_size=req.model_size,
+        no_shake=req.no_shake,
+    )
+    return {"ok": True, "item": item}
+
+
+@app.delete("/api/queue/remove")
+def api_queue_remove_delete(id: str = Query(...)) -> dict[str, Any]:
+    return {"ok": queue_mgr.remove_item(id)}
+
+
+@app.post("/api/queue/remove")
+def api_queue_remove_post(req: QueueRemoveReq) -> dict[str, Any]:
+    return {"ok": queue_mgr.remove_item(req.id)}
+
+
+@app.post("/api/queue/reorder")
+def api_queue_reorder(req: QueueReorderReq) -> dict[str, Any]:
+    items = queue_mgr.reorder(req.ordered_ids)
+    return {"ok": True, "items": items}
+
+
+@app.post("/api/queue/toggle-auto")
+def api_queue_toggle_auto(req: QueueToggleAutoReq | None = None) -> dict[str, Any]:
+    val = queue_mgr.toggle_auto(req.auto_start_next if req else None)
+    return {"ok": True, "auto_start_next": val}
+
+
+# ---------------- Utility Endpoints ----------------
+@app.post("/api/open-folder")
+def api_open_folder(req: OpenFolderReq) -> dict[str, Any]:
+    try:
+        opened = open_folder_in_explorer(req.path)
+        return {"ok": True, "path": opened}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/browse")
+def api_browse(
+    path: str | None = Query(None),
+    kind: str = Query("all"),
+    thumbnail: int = Query(0),
+):
+    target = Path(path).resolve() if path and path.strip() else DEFAULT_BROWSE_ROOT
+    if not target.exists():
+        target = DEFAULT_BROWSE_ROOT if DEFAULT_BROWSE_ROOT.exists() else APP_DIR
+
+    if thumbnail == 1:
+        if not target.is_file() or target.suffix.lower() not in IMAGE_EXTS:
+            raise HTTPException(status_code=404, detail="Image not found")
+        return FileResponse(target)
+
+    if target.is_file():
+        target = target.parent
+
+    allowed_exts: set[str] | None = None
+    if kind == "images":
+        allowed_exts = IMAGE_EXTS
+    elif kind == "audio":
+        allowed_exts = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+    elif kind == "txt":
+        allowed_exts = {".txt", ".md", ".srt"}
+
+    entries: list[dict[str, Any]] = []
+    image_count = 0
+    try:
+        for entry in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            is_dir = entry.is_dir()
+            if not is_dir and entry.suffix.lower() in IMAGE_EXTS:
+                image_count += 1
+            if not is_dir and allowed_exts is not None and entry.suffix.lower() not in allowed_exts:
+                continue
+            entries.append({
+                "name": entry.name,
+                "path": str(entry.resolve()),
+                "is_dir": is_dir,
+                "size": 0 if is_dir else entry.stat().st_size,
+            })
+    except PermissionError:
+        pass
+
+    parent = str(target.parent) if target.parent != target else str(target)
+    return JSONResponse({
+        "ok": True,
+        "path": str(target),
+        "parent": parent,
+        "entries": entries,
+        "image_count": image_count,
+    })
+
+
+# ---------------- WebSocket Telemetry ----------------
+@app.websocket("/ws/telemetry")
+async def ws_telemetry(ws: WebSocket) -> None:
+    await ws.accept()
+    try:
+        while True:
+            payload = await asyncio.to_thread(engine.get_status)
+            await ws.send_json(payload)
+            await asyncio.sleep(1.0)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info")

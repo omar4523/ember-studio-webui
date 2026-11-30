@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+_uploads/
+_test_data/
+render_queue.json
+*.mp4
+*.mkv
+*.wav
+*.mp3
+.env

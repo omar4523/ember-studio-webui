@@ -1,0 +1,263 @@
+/* Ember Studio WebUI V2 - Design System & Custom Styles */
+:root {
+  --bg-app: #0B0E14;
+  --bg-sidebar: #0F131C;
+  --bg-card: #131823;
+  --bg-card-hover: #171D2B;
+  --border-subtle: #1E2430;
+  --border-glow: #283142;
+  --accent-amber: #F59E0B;
+  --accent-emerald: #10B981;
+  --accent-cyan: #06B6D4;
+  --accent-indigo: #6366F1;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom dark scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0E14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1E2430;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2D3748;
+}
+
+/* Studio Card */
+.studio-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.studio-card:hover {
+  border-color: var(--border-glow);
+}
+
+/* Sidebar Nav Item */
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  transition: all 0.18s ease;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.nav-item:hover {
+  color: var(--text-primary);
+  background-color: rgba(19, 24, 35, 0.8);
+}
+
+.nav-item.active {
+  color: #FEF3C7;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.06) 100%);
+  border-color: rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.12);
+}
+
+.nav-item .nav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--accent-amber);
+  box-shadow: 0 0 8px var(--accent-amber);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.nav-item.active .nav-dot {
+  opacity: 1;
+}
+
+/* Dropzone cards on Page 1 */
+.dropzone-card {
+  background-color: var(--bg-card);
+  border: 1px dashed #283142;
+  border-radius: 12px;
+  transition: all 0.2s ease;
+}
+
+.dropzone-card:hover,
+.dropzone-card.drag-over {
+  border-color: var(--accent-amber);
+  background-color: rgba(245, 158, 11, 0.04);
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.08);
+}
+
+.dropzone-card.loaded {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+/* Amber Slider */
+input[type="range"].ember-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #1E2430;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].ember-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #F59E0B;
+  border: 2px solid #FEF3C7;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.6);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].ember-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+/* Toggle Switch */
+.ember-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 42px;
+  height: 22px;
+  border-radius: 9999px;
+  background-color: #1E2430;
+  border: 1px solid #283142;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  flex-shrink: 0;
+}
+
+.ember-toggle.on {
+  background-color: rgba(245, 158, 11, 0.25);
+  border-color: rgba(245, 158, 11, 0.7);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.25);
+}
+
+.ember-toggle-knob {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: #64748B;
+  transform: translateX(2px);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.ember-toggle.on .ember-toggle-knob {
+  background-color: #F59E0B;
+  transform: translateX(21px);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+}
+
+/* Segmented GPU/RAM bar */
+.seg-meter {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2.5px;
+}
+
+.seg-bar {
+  height: 10px;
+  border-radius: 2px;
+  background-color: #1E2430;
+  transition: background-color 0.25s ease;
+}
+
+.seg-bar.filled {
+  background-color: #F59E0B;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.35);
+}
+
+.seg-bar.filled-cyan {
+  background-color: #06B6D4;
+}
+
+/* Queue Card Variants */
+.queue-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.queue-card.active-job {
+  border-color: rgba(99, 102, 241, 0.55);
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.08) 0%, #131823 28%);
+  box-shadow: 0 0 24px rgba(99, 102, 241, 0.12);
+}
+
+.queue-card.up-next-job {
+  border-color: rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.06);
+}
+
+.queue-card.completed-job {
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.queue-card.error-job {
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.queue-card.dragging {
+  opacity: 0.45;
+  transform: scale(0.99);
+}
+
+.queue-card.drag-target {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 1px var(--accent-amber);
+}
+
+/* Pulse animation for live status dots */
+@keyframes emberPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.88); }
+}
+
+.live-dot {
+  animation: emberPulse 2s infinite ease-in-out;
+}
