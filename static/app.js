@@ -1701,6 +1701,8 @@
     $('an-kpi-calm').textContent = String(data.calm_scenes ?? 0);
     $('an-meta-sub').textContent = `${data.video_name} • ${data.width}x${data.height} @ ${data.fps}fps • Median ${data.median_shot_sec}s • Grid: scene_grid_all.jpg`;
     $('btn-an-open-dir').disabled = !data.output_dir;
+    $('btn-an-export-txt').disabled = !data.scenes.length;
+    $('btn-an-export-json').disabled = !data.scenes.length;
 
     renderAnalyzePacingChart(data.cuts_per_min || []);
 
@@ -1859,6 +1861,44 @@
       } catch (err) {
         showToast(err.message, 'error');
       }
+    });
+
+    const downloadBlob = (content, filename, mime) => {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    $('btn-an-export-txt').addEventListener('click', () => {
+      const d = state.analyze.result;
+      if (!d || !d.scenes?.length) return;
+      const lines = [
+        `VIDEO ANALYSIS: ${d.video_name}`,
+        `Total Scenes: ${d.total_scenes} | Avg Shot: ${d.avg_shot_sec}s | Fight: ${d.fight_scenes} | Calm: ${d.calm_scenes}`,
+        '',
+      ];
+      d.scenes.forEach((sc) => {
+        lines.push(`=== Scene #${String(sc.index).padStart(2, '0')} | ${formatTimestamp(sc.start)} -> ${formatTimestamp(sc.end)} (${sc.duration}s) | ${sc.pacing} ===`);
+        lines.push(sc.transcript || '(no spoken audio)');
+        lines.push('');
+      });
+      const base = (d.video_name || 'video').replace(/\.[^.]+$/, '');
+      downloadBlob(lines.join('\n'), `${base}_scenes_audio.txt`, 'text/plain;charset=utf-8');
+      showToast('Exported scenes + audio .TXT', 'success');
+    });
+
+    $('btn-an-export-json').addEventListener('click', () => {
+      const d = state.analyze.result;
+      if (!d || !d.scenes?.length) return;
+      const base = (d.video_name || 'video').replace(/\.[^.]+$/, '');
+      downloadBlob(JSON.stringify(d, null, 2), `${base}_analysis.json`, 'application/json;charset=utf-8');
+      showToast('Exported analysis .JSON', 'success');
     });
   }
 
