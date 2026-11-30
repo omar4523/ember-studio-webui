@@ -35,6 +35,7 @@ def run_image_arrange(
     output_dir: str = "",
     sort_mode: str = "timestamp",
     copy_mode: bool = True,
+    add_prefix: bool = False,
 ) -> dict[str, Any]:
     """Arrange matched scene images sequentially by timestamp or prompt order."""
     combined_prompts: list[str] = []
@@ -82,7 +83,7 @@ def run_image_arrange(
         src = max(matches, key=lambda p: p.stat().st_size)
         seq += 1
         safe_tag = re.sub(r"[^A-Za-z0-9_-]", "_", tag)
-        dest_name = f"{seq:04d}_{safe_tag}{src.suffix.lower()}"
+        dest_name = f"{seq:04d}_{safe_tag}{src.suffix.lower()}" if add_prefix else f"{safe_tag}{src.suffix.lower()}"
         dest = out_p / dest_name
 
         if src.resolve() != dest.resolve():

@@ -512,6 +512,7 @@ class ImageArrangeReq(BaseModel):
     output_dir: str = ""
     sort_mode: str = "timestamp"
     copy_mode: bool = True
+    add_prefix: bool = False
 
 
 @app.post("/api/analyze/load")
@@ -578,6 +579,7 @@ async def api_arrange_run(req: ImageArrangeReq) -> dict[str, Any]:
             output_dir=req.output_dir,
             sort_mode=req.sort_mode,
             copy_mode=req.copy_mode,
+            add_prefix=req.add_prefix,
         )
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
