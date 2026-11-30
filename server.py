@@ -497,6 +497,24 @@ def api_analyze_stop() -> dict[str, Any]:
     return {"ok": True, "status": "STOPPING"}
 
 
+class AnalyzeLoadReq(BaseModel):
+    path: str
+
+
+@app.post("/api/analyze/load")
+def api_analyze_load(req: AnalyzeLoadReq) -> dict[str, Any]:
+    p = Path(req.path.strip().strip('"')).resolve()
+    if p.is_dir():
+        p = p / "video_analysis.json"
+    elif p.is_file() and p.suffix.lower() in {".mp4", ".mkv", ".mov", ".avi", ".webm"}:
+        cand = p.parent / f"{p.stem}_analysis" / "video_analysis.json"
+        if cand.exists():
+            p = cand
+    if not p.exists() or not p.is_file():
+        raise HTTPException(status_code=404, detail=f"Saved analysis not found: {p}")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
 # ---------------- Utility Endpoints ----------------
 @app.post("/api/open-folder")
 def api_open_folder(req: OpenFolderReq) -> dict[str, Any]:

@@ -1807,6 +1807,25 @@
       }
     };
 
+    $('btn-load-analyze').addEventListener('click', async () => {
+      const p = $('analyze-video-path').value.trim();
+      if (!p) {
+        showToast('Enter video path, _analysis folder, or video_analysis.json path', 'amber');
+        return;
+      }
+      try {
+        const res = await apiJson('/api/analyze/load', {
+          method: 'POST',
+          body: JSON.stringify({ path: p }),
+        });
+        state.analyze.result = res;
+        renderAnalyzeResults();
+        showToast(`Loaded saved analysis: ${res.total_scenes} scenes`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
     $('btn-stop-analyze').addEventListener('click', async () => {
       try {
         await apiJson('/api/analyze/stop', { method: 'POST' });
