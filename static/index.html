@@ -616,6 +616,7 @@
             <option value="base">Whisper: base (Balanced)</option>
             <option value="small">Whisper: small (High Accuracy)</option>
           </select>
+          <button id="btn-clear-analyze" type="button" class="px-3.5 py-2.5 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-slate-500 text-slate-300 font-semibold text-sm cursor-pointer">Clear / New</button>
           <button id="btn-load-analyze" type="button" class="px-4 py-2.5 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-cyan-500/50 text-cyan-400 font-semibold text-sm cursor-pointer">Load Saved</button>
           <button id="btn-stop-analyze" class="hidden px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 font-semibold text-sm cursor-pointer">Stop</button>
           <button id="btn-run-analyze" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
@@ -639,7 +640,10 @@
       <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
         <div class="md:col-span-5">
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Reference / Story Video (.MP4 / .MKV)</label>
-          <input id="analyze-video-path" type="text" placeholder="c:\video file\reference_video.mp4" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <div class="flex gap-2">
+            <input id="analyze-video-path" type="text" placeholder="c:\video file\reference_video.mp4" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-browse-video" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 shrink-0 cursor-pointer">Browse</button>
+          </div>
         </div>
         <div class="md:col-span-2">
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Start (MM:SS)</label>
@@ -772,6 +776,23 @@
           <button type="submit" class="px-4 py-2 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] text-xs font-semibold cursor-pointer">Add to Queue</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: VIDEO FILE BROWSER ==================== -->
+  <div id="modal-browse-video" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#0F131C] border border-[#1E2430] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+      <div class="px-5 py-3.5 border-b border-[#1E2430] flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold text-white">Choose Reference / Story Video</h2>
+          <div id="browse-current-path" class="text-[11px] font-mono-num text-slate-400 truncate mt-0.5">c:\video file</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-browse-up" type="button" class="px-2.5 py-1 rounded-lg bg-[#131823] hover:bg-[#1E2430] border border-[#283142] text-xs text-slate-300 cursor-pointer">Up</button>
+          <button id="btn-close-browse" type="button" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
+        </div>
+      </div>
+      <div id="browse-entries-list" class="p-3 overflow-y-auto space-y-1 flex-1"></div>
     </div>
   </div>
 

@@ -1809,6 +1809,80 @@
       }
     };
 
+    $('btn-clear-analyze').addEventListener('click', () => {
+      if (analyzePollTimer) {
+        clearInterval(analyzePollTimer);
+        analyzePollTimer = null;
+      }
+      state.analyze.result = null;
+      state.analyze.filter = 'all';
+      $('analyze-video-path').value = '';
+      $('analyze-start').value = '00:00';
+      $('analyze-end').value = '';
+      setAnalyzeRunningUI(false, false);
+      $('an-kpi-total').textContent = '--';
+      $('an-kpi-avg').textContent = '--';
+      $('an-kpi-fight').textContent = '--';
+      $('an-kpi-calm').textContent = '--';
+      $('an-meta-sub').textContent = 'Analyze a video to see pacing curve & scene grid';
+      $('btn-an-open-dir').disabled = true;
+      $('btn-an-export-txt').disabled = true;
+      $('btn-an-export-json').disabled = true;
+      if (pacingChart) {
+        pacingChart.data.labels = [];
+        pacingChart.data.datasets[0].data = [];
+        pacingChart.update('none');
+      }
+      $('analyze-scenes-grid').innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">Enter a video path above and click <span class="text-amber-400 font-medium">Analyze Video</span> to build the full scene grid synced to story audio.</div>`;
+      showToast('Cleared analyzer for a new video', 'info');
+    });
+
+    // Video File Browser Modal
+    let browseParentPath = '';
+    const loadBrowseDir = async (dirPath) => {
+      const listEl = $('browse-entries-list');
+      listEl.innerHTML = '<div class="p-4 text-xs text-slate-400">Loading...</div>';
+      try {
+        const data = await apiJson(`/api/browse?path=${encodeURIComponent(dirPath || '')}&kind=video`);
+        $('browse-current-path').textContent = data.path || '';
+        browseParentPath = data.parent || '';
+        listEl.innerHTML = '';
+        if (!data.entries || data.entries.length === 0) {
+          listEl.innerHTML = '<div class="p-4 text-xs text-slate-500">No folders or video files here.</div>';
+          return;
+        }
+        data.entries.forEach((ent) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full text-left px-3 py-2 rounded-lg hover:bg-[#131823] border border-transparent hover:border-[#283142] flex items-center justify-between gap-3 text-xs cursor-pointer';
+          const icon = ent.is_dir ? '📁' : '🎬';
+          const sizeTxt = ent.is_dir ? 'Folder' : `${(ent.size / (1024 * 1024)).toFixed(1)} MB`;
+          row.innerHTML = `<span class="flex items-center gap-2.5 min-w-0"><span class="shrink-0">${icon}</span><span class="truncate text-slate-200 font-mono-num">${escapeHtml(ent.name)}</span></span><span class="text-[11px] text-slate-500 font-mono-num shrink-0">${sizeTxt}</span>`;
+          row.addEventListener('click', () => {
+            if (ent.is_dir) {
+              loadBrowseDir(ent.path);
+            } else {
+              $('analyze-video-path').value = ent.path;
+              $('modal-browse-video').classList.add('hidden');
+              showToast(`Selected: ${ent.name}`, 'success');
+            }
+          });
+          listEl.appendChild(row);
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="p-4 text-xs text-rose-400">${escapeHtml(err.message)}</div>`;
+      }
+    };
+
+    $('btn-browse-video').addEventListener('click', () => {
+      $('modal-browse-video').classList.remove('hidden');
+      loadBrowseDir($('analyze-video-path').value.trim() || '');
+    });
+    $('btn-close-browse').addEventListener('click', () => $('modal-browse-video').classList.add('hidden'));
+    $('btn-browse-up').addEventListener('click', () => {
+      if (browseParentPath) loadBrowseDir(browseParentPath);
+    });
+
     $('btn-load-analyze').addEventListener('click', async () => {
       const p = $('analyze-video-path').value.trim();
       if (!p) {

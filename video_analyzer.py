@@ -202,10 +202,29 @@ def _extract_audio_wav(video_p: Path, start_sec: float, end_sec: float) -> Path:
     return tmp_wav
 
 
-def _classify_pacing(dur: float, avg_dur: float) -> str:
-    if dur <= min(2.6, avg_dur * 0.65):
+ACTION_WORDS_RE = re.compile(
+    r"\b(fight|strike|slash|punch|kick|slam|smash|crash|boom|crack|roar|attack|kill|sword|blade|blood|dodge|explode|shatter|charge|ambush|battle|run|stop|get out|hold him|scream)\b",
+    re.IGNORECASE,
+)
+
+
+def _classify_pacing(
+    dur: float,
+    avg_dur: float,
+    local_cpm: int = 0,
+    transcript: str = "",
+) -> str:
+    """Classify a scene cut as FIGHT, CALM, or NORMAL using duration, local cut density, and audio cues."""
+    has_action = bool(transcript and ACTION_WORDS_RE.search(transcript))
+    fast_thresh = max(3.5, min(4.8, avg_dur * 0.58))
+    burst_thresh = max(4.5, min(6.0, avg_dur * 0.72))
+    calm_thresh = max(8.5, avg_dur * 1.15)
+
+    if dur <= fast_thresh:
         return "FIGHT"
-    if dur >= max(6.0, avg_dur * 1.45):
+    if dur <= burst_thresh and (local_cpm >= 10 or has_action):
+        return "FIGHT"
+    if dur >= calm_thresh and local_cpm <= 9 and not has_action:
         return "CALM"
     return "NORMAL"
 
@@ -441,6 +460,13 @@ def run_video_analysis(
                     62.0 + (done_cnt / total_cuts) * 28.0,
                 )
 
+    win_total = max(1.0, win_end - win_start)
+    n_mins = max(1, int((win_total + 59.9) // 60))
+    cuts_per_min = [0] * n_mins
+    for c in cuts[:-1]:
+        mi = min(n_mins - 1, max(0, int((c - win_start) // 60)))
+        cuts_per_min[mi] += 1
+
     scenes: list[dict[str, Any]] = []
     fight_count = 0
     calm_count = 0
@@ -448,16 +474,19 @@ def run_video_analysis(
         st = cuts[i]
         en = cuts[i + 1]
         sd = round(en - st, 3)
-        pacing = _classify_pacing(sd, avg_dur)
-        if pacing == "FIGHT":
-            fight_count += 1
-        elif pacing == "CALM":
-            calm_count += 1
+        mi = min(n_mins - 1, max(0, int((st - win_start) // 60)))
+        local_cpm = cuts_per_min[mi]
 
         spoken = " ".join(
             ws["text"] for ws in whisper_segs
             if ws["end"] >= st and ws["start"] <= en
         ).strip()
+
+        pacing = _classify_pacing(sd, avg_dur, local_cpm=local_cpm, transcript=spoken)
+        if pacing == "FIGHT":
+            fight_count += 1
+        elif pacing == "CALM":
+            calm_count += 1
 
         scenes.append({
             "index": i + 1,
@@ -470,12 +499,6 @@ def run_video_analysis(
         })
 
     report_prog("Stage 4/4: Building scene grids & report...", 93.0)
-    win_total = max(1.0, win_end - win_start)
-    n_mins = max(1, int((win_total + 59.9) // 60))
-    cuts_per_min = [0] * n_mins
-    for c in cuts[:-1]:
-        mi = min(n_mins - 1, max(0, int((c - win_start) // 60)))
-        cuts_per_min[mi] += 1
 
     grid_paths = _build_master_grids(scenes, out_p, cols=5, per_grid=50)
 

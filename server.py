@@ -588,6 +588,8 @@ def api_browse(
         allowed_exts = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
     elif kind == "txt":
         allowed_exts = {".txt", ".md", ".srt"}
+    elif kind == "video":
+        allowed_exts = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
 
     entries: list[dict[str, Any]] = []
     image_count = 0
