@@ -77,12 +77,15 @@ def detect_scene_cuts(
     threshold: float = 0.28,
     start_sec: float = 0.0,
     end_sec: float | None = None,
+    progress_cb: Callable[[str, float], None] | None = None,
+    stop_event: threading.Event | None = None,
 ) -> list[float]:
     """Detect scene cuts using adaptive 4fps histogram + block-layout delta."""
     win_start = max(0.0, float(start_sec or 0.0))
     win_end = duration if (end_sec is None or end_sec <= 0 or end_sec > duration) else float(end_sec)
     if win_end <= win_start:
         win_end = duration
+    win_total = max(1.0, win_end - win_start)
 
     fps = 4.0
     w, h = 160, 90
@@ -96,8 +99,40 @@ def detect_scene_cuts(
         "-vf", f"fps={fps},scale={w}:{h},format=gray",
         "-f", "rawvideo", "-",
     ]
-    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+
     frame_bytes = w * h
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    chunks: list[bytes] = []
+    total_read = 0
+    read_batch = frame_bytes * 120  # 30s of video per progress update
+    last_report_frames = 0
+
+    try:
+        assert proc.stdout is not None
+        while True:
+            if stop_event and stop_event.is_set():
+                proc.kill()
+                raise InterruptedError("Analysis stopped by user.")
+            buf = proc.stdout.read(read_batch)
+            if not buf:
+                break
+            chunks.append(buf)
+            total_read += len(buf)
+            nf_so_far = total_read // frame_bytes
+            if progress_cb and nf_so_far - last_report_frames >= 120:
+                last_report_frames = nf_so_far
+                scanned_sec = min(win_total, nf_so_far / fps)
+                pct = 2.0 + (scanned_sec / win_total) * 13.0
+                progress_cb(
+                    f"Stage 1/4: Scanning cuts ({fmt_ts(win_start + scanned_sec)} / {fmt_ts(win_end)})...",
+                    pct,
+                )
+        proc.wait()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+    raw = b"".join(chunks)
     nf = len(raw) // frame_bytes
     if nf < 4:
         return [round(win_start, 3), round(win_end, 3)]
@@ -255,6 +290,8 @@ def run_video_analysis(
         threshold=float(threshold),
         start_sec=win_start,
         end_sec=win_end,
+        progress_cb=progress_cb,
+        stop_event=stop_event,
     )
     if stop_event and stop_event.is_set():
         raise InterruptedError("Analysis stopped by user.")
