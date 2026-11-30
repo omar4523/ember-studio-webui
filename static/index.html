@@ -121,6 +121,21 @@
           </span>
           <span class="nav-dot"></span>
         </a>
+
+        <a href="#/arrange" data-route="arrange" class="nav-item" id="nav-arrange">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            <span>7. Image Arranger</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
       </nav>
     </div>
 
@@ -728,6 +743,106 @@
       <div id="profiles-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
           Loading saved analysis profiles...
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 7: IMAGE ARRANGER ==================== -->
+    <section id="page-arrange" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 7</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Timestamp Image Arranger</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Arrange scene images sequentially (0001_0_00.jpg...) according to your prompt timestamps</p>
+        </div>
+        <button id="btn-run-arrange" class="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.28)]">
+          <span>Arrange Images</span>
+        </button>
+      </div>
+
+      <!-- Inputs Card -->
+      <div id="arrange-dropzone" class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div class="md:col-span-4">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-medium text-slate-300">Prompts / Timestamp Files (.TXT)</label>
+              <label for="arrange-file-input" class="text-[11px] font-medium text-amber-400 hover:text-amber-300 cursor-pointer">+ Upload .TXT</label>
+              <input id="arrange-file-input" type="file" accept=".txt" multiple class="hidden" />
+            </div>
+            <div class="flex gap-2">
+              <input id="arrange-prompts-path" type="text" placeholder="Paste .txt file or folder path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-arr-add-prompt" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
+            </div>
+          </div>
+          <div class="md:col-span-4">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folders (1 or more)</label>
+            <div class="flex gap-2">
+              <input id="arrange-images-dir" type="text" placeholder="Paste images folder path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-arr-add-imgdir" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
+            </div>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Sort Order</label>
+            <select id="arrange-sort-mode" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none">
+              <option value="timestamp" selected>Timestamp (MM_SS)</option>
+              <option value="prompt">Prompt File Order</option>
+            </select>
+          </div>
+          <div class="md:col-span-2 flex items-center justify-end gap-2 pb-1">
+            <span class="text-xs text-slate-300" title="ON = Copy files safely, OFF = Move files">Copy Mode</span>
+            <button id="arrange-copy-toggle" type="button" class="ember-toggle on" aria-pressed="true">
+              <span class="ember-toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Output Arranged Folder <span class="text-slate-500">(Optional — defaults to arranged_scenes)</span></label>
+          <input id="arrange-output-dir" type="text" placeholder="c:\video file\arranged_scenes" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+        </div>
+
+        <div id="arrange-files-bar" class="hidden pt-2 border-t border-[#1E2430] flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-slate-400 mr-1">Prompt Files (<span id="arrange-files-count">0</span>):</span>
+          <div id="arrange-files-chips" class="flex flex-wrap items-center gap-2 flex-1"></div>
+          <button id="btn-arr-clear-prompts" type="button" class="text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer">Clear all</button>
+        </div>
+
+        <div id="arrange-imgdirs-bar" class="hidden pt-2 border-t border-[#1E2430] flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-slate-400 mr-1">Image Folders (<span id="arrange-imgdirs-count">0</span>):</span>
+          <div id="arrange-imgdirs-chips" class="flex flex-wrap items-center gap-2 flex-1"></div>
+          <button id="btn-arr-clear-imgdirs" type="button" class="text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer">Clear all</button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-3 gap-4">
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Expected Scenes</div>
+          <div id="arr-kpi-total" class="text-2xl font-bold font-mono-num text-white mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Arranged &amp; Numbered</div>
+          <div id="arr-kpi-ok" class="text-2xl font-bold font-mono-num text-emerald-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Missing Tags</div>
+          <div id="arr-kpi-miss" class="text-2xl font-bold font-mono-num text-rose-400 mt-1">--</div>
+        </div>
+      </div>
+
+      <!-- Actions Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-3">
+        <div id="arr-out-label" class="text-xs font-mono-num text-slate-400 truncate">Ready to arrange scenes</div>
+        <div class="flex items-center gap-2.5">
+          <button id="btn-arr-send-whisper" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-400 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Send to Whisper Sync</button>
+          <button id="btn-arr-open-dir" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-emerald-400 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Folder</button>
+        </div>
+      </div>
+
+      <!-- Arranged Preview Grid -->
+      <div id="arrange-results-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3">
+        <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
+          Add your timestamp prompt file(s) and image folder(s), then click <span class="text-amber-400 font-medium">Arrange Images</span>.
         </div>
       </div>
     </section>

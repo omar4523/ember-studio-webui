@@ -19,6 +19,7 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+from image_arranger import run_image_arrange
 from queue_manager import QueueManager, open_folder_in_explorer
 from render_engine import RenderEngine
 from scene_checker import run_scene_check
@@ -154,6 +155,7 @@ def _serve_spa() -> FileResponse:
 @app.get("/checker")
 @app.get("/analyze")
 @app.get("/profiles")
+@app.get("/arrange")
 def spa_routes() -> FileResponse:
     return _serve_spa()
 
@@ -502,6 +504,16 @@ class AnalyzeLoadReq(BaseModel):
     path: str
 
 
+class ImageArrangeReq(BaseModel):
+    prompts_path: str = ""
+    prompts_paths: list[str] = []
+    images_dir: str = ""
+    images_dirs: list[str] = []
+    output_dir: str = ""
+    sort_mode: str = "timestamp"
+    copy_mode: bool = True
+
+
 @app.post("/api/analyze/load")
 def api_analyze_load(req: AnalyzeLoadReq) -> dict[str, Any]:
     p = Path(req.path.strip().strip('"')).resolve()
@@ -551,6 +563,26 @@ def api_analyze_profiles() -> dict[str, Any]:
                 continue
     profiles.sort(key=lambda x: x.get("modified_at", 0.0), reverse=True)
     return {"ok": True, "profiles": profiles}
+
+
+# ---------------- Page 7: Image Arranger Endpoint ----------------
+@app.post("/api/arrange/run")
+async def api_arrange_run(req: ImageArrangeReq) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            run_image_arrange,
+            prompts_paths=req.prompts_paths,
+            prompts_path=req.prompts_path,
+            images_dirs=req.images_dirs,
+            images_dir=req.images_dir,
+            output_dir=req.output_dir,
+            sort_mode=req.sort_mode,
+            copy_mode=req.copy_mode,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 # ---------------- Utility Endpoints ----------------

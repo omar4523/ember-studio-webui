@@ -45,6 +45,12 @@
       syncAudio: true,
       result: null,
     },
+    arrange: {
+      promptPaths: [],
+      imageDirs: [],
+      copyMode: true,
+      result: null,
+    },
   };
 
   let speedChart = null;
@@ -138,14 +144,14 @@
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(hash)) return hash;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(path)) return path;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(path)) return path;
     return 'whisper';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles'].includes(route)) route = 'whisper';
+    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(route)) route = 'whisper';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -2077,6 +2083,195 @@
     $('btn-refresh-profiles').addEventListener('click', fetchSavedProfiles);
   }
 
+  // ==================== PAGE 7: IMAGE ARRANGER ====================
+  function renderArrangeChips(barId, chipsId, countId, list, colorCls, onRemove) {
+    const bar = $(barId);
+    const chips = $(chipsId);
+    $(countId).textContent = String(list.length);
+    if (list.length === 0) {
+      bar.classList.add('hidden');
+      chips.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    chips.innerHTML = '';
+    list.forEach((p, idx) => {
+      const label = p.split(/[\\/]/).filter(Boolean).pop() || p;
+      const chip = document.createElement('span');
+      chip.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono-num ${colorCls}`;
+      chip.title = p;
+      chip.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" class="hover:text-rose-400 font-bold leading-none cursor-pointer">&times;</button>`;
+      chip.querySelector('button').addEventListener('click', () => onRemove(idx));
+      chips.appendChild(chip);
+    });
+  }
+
+  function addArrangePrompt(raw) {
+    const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned || state.arrange.promptPaths.includes(cleaned)) return;
+    state.arrange.promptPaths.push(cleaned);
+    renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', (i) => {
+      state.arrange.promptPaths.splice(i, 1);
+      addArrangePrompt('');
+      renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', arguments.callee);
+    });
+  }
+
+  function addArrangeImageDir(raw) {
+    const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
+    if (!cleaned || state.arrange.imageDirs.includes(cleaned)) return;
+    state.arrange.imageDirs.push(cleaned);
+    renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', (i) => {
+      state.arrange.imageDirs.splice(i, 1);
+      renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', arguments.callee);
+    });
+  }
+
+  function renderArrangeResults() {
+    const data = state.arrange.result;
+    const grid = $('arrange-results-grid');
+    if (!data) return;
+
+    $('arr-kpi-total').textContent = String(data.total_expected ?? 0);
+    $('arr-kpi-ok').textContent = String(data.arranged_count ?? 0);
+    $('arr-kpi-miss').textContent = String(data.missing_count ?? 0);
+    $('arr-out-label').textContent = data.output_dir ? `Arranged in: ${data.output_dir}` : 'Ready';
+    $('btn-arr-open-dir').disabled = !data.output_dir;
+    $('btn-arr-send-whisper').disabled = !(data.arranged_count > 0);
+
+    const items = data.items || [];
+    if (items.length === 0) {
+      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No matching images were arranged.</div>`;
+      return;
+    }
+
+    grid.innerHTML = '';
+    items.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'bg-[#131823] border border-[#1E2430] rounded-xl overflow-hidden flex flex-col';
+      card.innerHTML = `
+        <div class="relative aspect-[9/12] bg-[#0B0E14]">
+          <img src="/api/browse?path=${encodeURIComponent(it.arranged_path)}&thumbnail=1" alt="${escapeHtml(it.arranged_name)}" class="w-full h-full object-cover" loading="lazy" />
+          <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono-num text-amber-400 font-semibold">#${String(it.seq).padStart(3, '0')}</span>
+          <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono-num text-cyan-300">#${escapeHtml(it.tag)}</span>
+        </div>
+        <div class="p-2 text-[10px] font-mono-num text-slate-300 truncate" title="${escapeHtml(it.arranged_name)}">${escapeHtml(it.arranged_name)}</div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function initArrangePage() {
+    $('arrange-copy-toggle').addEventListener('click', () => {
+      state.arrange.copyMode = !state.arrange.copyMode;
+      setToggleState($('arrange-copy-toggle'), state.arrange.copyMode);
+    });
+
+    $('btn-arr-add-prompt').addEventListener('click', () => {
+      const inp = $('arrange-prompts-path');
+      addArrangePrompt(inp.value);
+      inp.value = '';
+    });
+    $('arrange-prompts-path').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addArrangePrompt(e.target.value);
+        e.target.value = '';
+      }
+    });
+    $('btn-arr-clear-prompts').addEventListener('click', () => {
+      state.arrange.promptPaths = [];
+      renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', [], '', () => {});
+    });
+
+    $('btn-arr-add-imgdir').addEventListener('click', () => {
+      const inp = $('arrange-images-dir');
+      addArrangeImageDir(inp.value);
+      inp.value = '';
+    });
+    $('arrange-images-dir').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addArrangeImageDir(e.target.value);
+        e.target.value = '';
+      }
+    });
+    $('btn-arr-clear-imgdirs').addEventListener('click', () => {
+      state.arrange.imageDirs = [];
+      renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', [], '', () => {});
+    });
+
+    $('arrange-file-input').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => f.name.toLowerCase().endsWith('.txt'));
+      if (!files.length) return;
+      const fd = new FormData();
+      files.forEach((f) => fd.append('files', f));
+      try {
+        const res = await fetch('/api/checker/upload', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.detail || 'Upload failed');
+        (data.files || []).forEach((f) => addArrangePrompt(f.path));
+        showToast(`Added ${data.files.length} prompt file(s)`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      e.target.value = '';
+    });
+
+    $('btn-run-arrange').addEventListener('click', async () => {
+      const pInp = $('arrange-prompts-path');
+      if (pInp.value.trim()) { addArrangePrompt(pInp.value); pInp.value = ''; }
+      const iInp = $('arrange-images-dir');
+      if (iInp.value.trim()) { addArrangeImageDir(iInp.value); iInp.value = ''; }
+
+      if (state.arrange.promptPaths.length === 0 || state.arrange.imageDirs.length === 0) {
+        showToast('Add at least one Prompt file and one Scene Images folder', 'amber');
+        return;
+      }
+      const btn = $('btn-run-arrange');
+      btn.disabled = true;
+      btn.textContent = 'Arranging...';
+      try {
+        const res = await apiJson('/api/arrange/run', {
+          method: 'POST',
+          body: JSON.stringify({
+            prompts_paths: state.arrange.promptPaths,
+            images_dirs: state.arrange.imageDirs,
+            output_dir: $('arrange-output-dir').value.trim(),
+            sort_mode: $('arrange-sort-mode').value,
+            copy_mode: state.arrange.copyMode,
+          }),
+        });
+        state.arrange.result = res;
+        renderArrangeResults();
+        showToast(`Arranged ${res.arranged_count} scenes (${res.missing_count} missing)`, res.missing_count === 0 ? 'success' : 'amber');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Arrange Images';
+      }
+    });
+
+    $('btn-arr-open-dir').addEventListener('click', async () => {
+      const dir = state.arrange.result?.output_dir;
+      if (!dir) return;
+      try {
+        await apiJson('/api/open-folder', { method: 'POST', body: JSON.stringify({ path: dir }) });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('btn-arr-send-whisper').addEventListener('click', () => {
+      const dir = state.arrange.result?.output_dir;
+      if (!dir) return;
+      addWhisperImageDir(dir);
+      navigateTo('whisper');
+      showToast('Arranged folder sent to Whisper Sync!', 'success');
+    });
+  }
+
   // ==================== BOOT ====================
   document.addEventListener('DOMContentLoaded', () => {
     initWhisperPage();
@@ -2085,6 +2280,7 @@
     initCheckerPage();
     initAnalyzePage();
     initProfilesPage();
+    initArrangePage();
     initRouter();
     initTelemetryWebSocket();
     fetchRenderStatus();
