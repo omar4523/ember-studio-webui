@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from whisper_matcher import _transcribe_with_faster_whisper
@@ -75,33 +76,88 @@ def detect_scene_cuts(
     start_sec: float = 0.0,
     end_sec: float | None = None,
 ) -> list[float]:
-    """Detect scene cut timestamps using FFmpeg scene filter."""
+    """Detect scene cuts using adaptive multi-frame histogram + block-layout delta.
+
+    Combines 4 fps 160x90 grayscale block-mean L1 diff and 16-bin histogram diff
+    across 0.25s and 0.50s steps, so Ken Burns pan/zoom is ignored while both
+    hard cuts and 0.30s smoothright/dissolve transitions are reliably caught.
+    """
     win_start = max(0.0, float(start_sec or 0.0))
     win_end = duration if (end_sec is None or end_sec <= 0 or end_sec > duration) else float(end_sec)
     if win_end <= win_start:
         win_end = duration
 
-    cmd = ["ffmpeg", "-v", "info"]
+    fps = 4.0
+    w, h = 160, 90
+    cmd = ["ffmpeg", "-v", "error"]
     if win_start > 0.01:
         cmd += ["-ss", f"{win_start:.3f}"]
     if win_end < duration - 0.01:
         cmd += ["-to", f"{win_end:.3f}"]
     cmd += [
         "-i", str(video_p),
-        "-vf", f"fps=2,scale=320:-1,select='gt(scene,{threshold:.2f})',showinfo",
-        "-f", "null", "-",
+        "-vf", f"fps={fps},scale={w}:{h},format=gray",
+        "-f", "rawvideo", "-",
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+    frame_bytes = w * h
+    nf = len(raw) // frame_bytes
+    if nf < 4:
+        return [round(win_start, 3), round(win_end, 3)]
 
-    cuts = [win_start]
-    for m in re.finditer(r"pts_time:([\d.]+)", proc.stderr):
-        t = win_start + float(m.group(1)) if win_start > 0.01 else float(m.group(1))
-        if t - cuts[-1] >= 0.45 and t < win_end - 0.35:
-            cuts.append(round(t, 3))
+    frames = np.frombuffer(raw[: nf * frame_bytes], dtype=np.uint8).reshape((nf, h, w)).astype(np.float32)
 
-    if win_end - cuts[-1] > 0.35:
-        cuts.append(round(win_end, 3))
-    elif len(cuts) == 1:
+    # 1. Downsample to 16x9 blocks (10x10 px each) to ignore tiny pixel jitter / Ken Burns subpixel shift
+    blocks = frames.reshape((nf, 9, 10, 16, 10)).mean(axis=(2, 4))  # (nf, 9, 16)
+
+    # 2. 16-bin normalized luminance histogram per frame (immune to zoom/pan)
+    hists = np.zeros((nf, 16), dtype=np.float32)
+    bins = (frames / 16.0).astype(np.int32).clip(0, 15)
+    for b in range(16):
+        hists[:, b] = (bins == b).mean(axis=(1, 2))
+
+    # Compare against 1-frame (0.25s) and 2-frame (0.50s) lag to catch 0.30s transitions
+    block_d1 = np.zeros(nf, dtype=np.float32)
+    block_d2 = np.zeros(nf, dtype=np.float32)
+    hist_d1 = np.zeros(nf, dtype=np.float32)
+    hist_d2 = np.zeros(nf, dtype=np.float32)
+
+    block_d1[1:] = np.mean(np.abs(blocks[1:] - blocks[:-1]), axis=(1, 2)) / 255.0
+    block_d2[2:] = np.mean(np.abs(blocks[2:] - blocks[:-2]), axis=(1, 2)) / 255.0
+    hist_d1[1:] = 0.5 * np.sum(np.abs(hists[1:] - hists[:-1]), axis=1)
+    hist_d2[2:] = 0.5 * np.sum(np.abs(hists[2:] - hists[:-2]), axis=1)
+
+    # Combined cut score [0..1+]
+    score = np.maximum(
+        0.65 * block_d1 + 0.55 * hist_d1,
+        0.55 * block_d2 + 0.45 * hist_d2,
+    )
+
+    # Adaptive baseline: scale user threshold (0.28 default -> ~0.135 score floor)
+    # and require local prominence above rolling median so steady motion doesn't trigger
+    base_floor = max(0.05, float(threshold) * 0.48)
+    min_gap_frames = max(3, int(0.75 * fps))  # >= 0.75s between cuts
+    cuts = [round(win_start, 3)]
+    last_idx = 0
+
+    for i in range(2, nf - 2):
+        if i - last_idx < min_gap_frames:
+            continue
+        # Local peak in +-2 frame window
+        local_win = score[max(0, i - 2) : min(nf, i + 3)]
+        if score[i] < np.max(local_win):
+            continue
+        # Rolling median in +-12 frame (3s) neighborhood
+        bg_win = score[max(0, i - 12) : min(nf, i + 13)]
+        bg_med = float(np.median(bg_win))
+        needed = max(base_floor, bg_med * 2.1 + 0.04)
+        if score[i] >= needed:
+            t = round(win_start + (i / fps), 3)
+            if t < win_end - 0.45:
+                cuts.append(t)
+                last_idx = i
+
+    if win_end - cuts[-1] > 0.35 or len(cuts) == 1:
         cuts.append(round(win_end, 3))
     return cuts
 
