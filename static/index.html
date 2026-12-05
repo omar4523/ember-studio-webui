@@ -136,6 +136,29 @@
           </span>
           <span class="nav-dot"></span>
         </a>
+
+        <a href="#/parts" data-route="parts" class="nav-item" id="nav-parts">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="4" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="13" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="13" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span>8. Instagram Parts</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
+
+        <a href="#/audio" data-route="audio" class="nav-item" id="nav-audio">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-11v14"></path>
+            </svg>
+            <span>9. Audio Stitcher</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
       </nav>
     </div>
 
@@ -199,8 +222,9 @@
           </div>
           <div class="text-sm font-semibold text-white">Voiceover Audio <span class="text-slate-400 font-normal">.MP3 / .WAV</span></div>
           <div id="audio-card-sub" class="text-xs text-slate-400 mt-1 max-w-full truncate px-2">Drag-and-drop or click to set path</div>
-          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[260px]" onclick="event.stopPropagation()">
-            <input id="input-audio-path" type="text" placeholder="c:\path\to\voiceover.mp3" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[270px]" onclick="event.stopPropagation()">
+            <input id="input-audio-path" type="text" placeholder="c:\path\to\voiceover.mp3" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+            <button id="btn-whisper-browse-audio" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
           </div>
           <span id="badge-audio-ok" class="hidden absolute bottom-3 right-3 w-5 h-5 rounded-full bg-emerald-500 text-[#0B0E14] flex items-center justify-center">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
@@ -218,8 +242,9 @@
           </div>
           <div class="text-sm font-semibold text-white">Scene Images Folders</div>
           <div id="images-card-sub" class="text-xs text-slate-400 mt-1">Add 1 or more folders to scan panels</div>
-          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[270px]" onclick="event.stopPropagation()">
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[280px]" onclick="event.stopPropagation()">
             <input id="input-images-dir" type="text" placeholder="c:\path\to\scenes_folder" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+            <button id="btn-whisper-browse-imgdir" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
             <button id="btn-whisper-add-imgdir" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
           </div>
           <div id="whisper-imgdirs-chips" class="mt-2 flex flex-wrap justify-center gap-1.5 w-full" onclick="event.stopPropagation()"></div>
@@ -241,8 +266,9 @@
           </div>
           <div class="text-sm font-semibold text-white">Prompts / Script <span class="text-slate-400 font-normal">.TXT</span></div>
           <div id="script-card-sub" class="text-xs text-slate-400 mt-1">Optional • Drop or add multiple .txt files</div>
-          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[270px]" onclick="event.stopPropagation()">
+          <div class="mt-2.5 flex items-center gap-1.5 w-full max-w-[280px]" onclick="event.stopPropagation()">
             <input id="input-script-path" type="text" placeholder="Optional: c:\path\to\script.txt" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500/60 rounded-md px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-600 focus:outline-none" />
+            <button id="btn-whisper-browse-script" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
             <button id="btn-whisper-add-script" type="button" class="px-2 py-1 rounded-md bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
           </div>
           <div id="whisper-scripts-chips" class="mt-2 flex flex-wrap justify-center gap-1.5 w-full" onclick="event.stopPropagation()"></div>
@@ -454,14 +480,38 @@
             </div>
           </div>
 
+          <!-- Render inputs -->
+          <div class="pt-3 border-t border-[#1E2430] space-y-3">
+            <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Render Inputs</div>
+            <label class="block text-xs font-medium text-slate-300" for="render-timeline-path">Timeline JSON</label>
+            <div class="flex gap-2">
+              <input id="render-timeline-path" type="text" placeholder="Use current Whisper timeline or browse..." class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-2 text-[11px] font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-render-browse-timeline" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-[11px] text-slate-300 hover:text-white cursor-pointer">Browse</button>
+            </div>
+            <label class="block text-xs font-medium text-slate-300" for="render-audio-path">Audio track</label>
+            <div class="flex gap-2">
+              <input id="render-audio-path" type="text" placeholder="Use current Whisper audio or browse..." class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-2 text-[11px] font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-render-browse-audio" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-[11px] text-slate-300 hover:text-white cursor-pointer">Browse</button>
+            </div>
+            <label class="block text-xs font-medium text-slate-300" for="render-output-dir">Output folder <span class="text-slate-500">(optional)</span></label>
+            <div class="flex gap-2">
+              <input id="render-output-dir" type="text" placeholder="Default project folder" class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-2 text-[11px] font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-render-browse-output" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-[11px] text-slate-300 hover:text-white cursor-pointer">Browse</button>
+            </div>
+          </div>
+
           <!-- Active Project Info -->
           <div class="pt-3 border-t border-[#1E2430] space-y-2">
-            <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Current Job</div>
+            <div class="flex items-center justify-between">
+              <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Current Job</div>
+              <div id="render-batch-label" class="text-[11px] font-mono-num text-cyan-400">Batches: 0 / 0</div>
+            </div>
             <div id="render-job-name" class="text-xs font-medium text-slate-200 truncate">No active render</div>
             <div class="w-full h-1.5 rounded-full bg-[#0B0E14] overflow-hidden">
               <div id="render-overall-bar" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
             </div>
             <div id="render-job-output" class="text-[11px] text-slate-500 font-mono-num truncate">Output: --</div>
+            <button id="btn-render-open-out" type="button" disabled class="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-[11px] font-medium text-emerald-400 disabled:opacity-40 cursor-pointer">Open Output Folder</button>
           </div>
         </aside>
       </div>
@@ -525,16 +575,18 @@
                 <input id="checker-file-input" type="file" accept=".txt" multiple class="hidden" />
               </div>
             </div>
-            <div class="flex gap-2">
-              <input id="checker-prompts-path" type="text" placeholder="Paste .txt file or folder path, or drop .txt files..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-              <button id="btn-add-prompt-path" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
+            <div class="flex gap-1.5">
+              <input id="checker-prompts-path" type="text" placeholder="Browse, drop, or paste .txt path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-chk-browse-prompts" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+              <button id="btn-add-prompt-path" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 shrink-0 cursor-pointer">+ Add</button>
             </div>
           </div>
           <div class="md:col-span-4">
             <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folders (1 or more)</label>
-            <div class="flex gap-2">
-              <input id="checker-images-dir" type="text" placeholder="c:\video file\Story_4_Part_1\images" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
-              <button id="btn-add-image-dir" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-cyan-500/50 text-xs font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
+            <div class="flex gap-1.5">
+              <input id="checker-images-dir" type="text" placeholder="Browse or paste images folder..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-chk-browse-imgdir" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+              <button id="btn-add-image-dir" type="button" class="px-2.5 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] hover:border-cyan-500/50 text-xs font-medium text-cyan-400 shrink-0 cursor-pointer">+ Add</button>
             </div>
           </div>
           <div class="md:col-span-2">
@@ -597,10 +649,11 @@
 
       <!-- Filter & Retry Actions Bar -->
       <div class="flex flex-wrap items-center justify-between gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-3">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button data-chk-filter="all" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer">All</button>
           <button data-chk-filter="issues" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Issues Only</button>
           <button data-chk-filter="ok" class="chk-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Healthy</button>
+          <input id="chk-search-input" type="text" placeholder="Search #Tag or issue..." class="bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none w-44" />
         </div>
         <div class="flex items-center gap-2.5">
           <span id="chk-retry-path" class="text-[11px] font-mono-num text-slate-400 hidden"></span>
@@ -708,12 +761,15 @@
             <div id="an-meta-sub" class="text-[11px] text-slate-500 font-mono-num mt-0.5">Analyze a video to see pacing curve &amp; scene grid</div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <input id="analyze-search-input" type="text" placeholder="Search audio or #scene..." class="bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none w-48" />
             <button data-an-filter="all" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer">All</button>
             <button data-an-filter="FIGHT" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Fight / Action</button>
             <button data-an-filter="CALM" class="an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer">Calm</button>
-            <button id="btn-an-export-txt" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-400 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Export .TXT</button>
-            <button id="btn-an-export-json" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-cyan-400 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer">Export .JSON</button>
-            <button id="btn-an-open-dir" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Analysis Folder</button>
+            <button id="btn-an-reclassify" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-indigo-400 hover:border-indigo-500/50 disabled:opacity-40 cursor-pointer" title="Re-classify Fight/Calm using latest algorithm">Re-classify</button>
+            <button id="btn-an-export-edit" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-300 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Edit Plan .TXT</button>
+            <button id="btn-an-export-txt" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-400 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Export .TXT</button>
+            <button id="btn-an-export-json" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-cyan-400 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer">Export .JSON</button>
+            <button id="btn-an-open-dir" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Folder</button>
           </div>
         </div>
         <div class="h-[140px]">
@@ -737,7 +793,10 @@
           <h1 class="text-[26px] font-bold tracking-tight text-white">Saved Analysis Profiles</h1>
           <p class="text-sm text-slate-400 mt-0.5">Browse and open your previously analyzed story videos by name</p>
         </div>
-        <button id="btn-refresh-profiles" type="button" class="px-4 py-2 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 cursor-pointer">Refresh Profiles</button>
+        <div class="flex items-center gap-2.5">
+          <input id="profiles-search-input" type="text" placeholder="Search profiles..." class="bg-[#131823] border border-[#1E2430] focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none w-52" />
+          <button id="btn-refresh-profiles" type="button" class="px-4 py-2 rounded-xl bg-[#131823] hover:bg-[#192030] border border-[#283142] hover:border-amber-500/50 text-xs font-medium text-amber-400 cursor-pointer">Refresh Profiles</button>
+        </div>
       </div>
 
       <div id="profiles-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -790,11 +849,19 @@
               <option value="prompt">Prompt File Order</option>
             </select>
           </div>
-          <div class="md:col-span-2 flex items-center justify-end gap-2 pb-1">
-            <span class="text-xs text-slate-300" title="ON = Copy files safely, OFF = Move files">Copy Mode</span>
-            <button id="arrange-copy-toggle" type="button" class="ember-toggle on" aria-pressed="true">
-              <span class="ember-toggle-knob"></span>
-            </button>
+          <div class="md:col-span-2 flex items-center justify-end gap-3 pb-1">
+            <div class="flex items-center gap-1.5" title="ON = Copy files safely, OFF = Move files">
+              <span class="text-[11px] text-slate-300">Copy</span>
+              <button id="arrange-copy-toggle" type="button" class="ember-toggle on" aria-pressed="true">
+                <span class="ember-toggle-knob"></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5" title="ON = 0001_0_00.jpg, OFF = 0_00.jpg">
+              <span class="text-[11px] text-slate-300">0001_</span>
+              <button id="arrange-prefix-toggle" type="button" class="ember-toggle" aria-pressed="false">
+                <span class="ember-toggle-knob"></span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -852,6 +919,137 @@
       </div>
     </section>
 
+    <!-- ==================== PAGE 8: INSTAGRAM PARTS ==================== -->
+    <section id="page-parts" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 8</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Instagram Video Parts</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Choose a video section, then split it into numbered, upload-ready MP4 clips while keeping its original framing</p>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs font-medium text-emerald-300">H.264 + AAC • MP4</div>
+      </div>
+
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+          <div class="sm:col-span-2 lg:col-span-4">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="parts-video-path">Source Video</label>
+            <div class="flex gap-2">
+              <input id="parts-video-path" type="text" placeholder="Choose or paste an MP4 / MOV / MKV path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-parts-browse-video" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+            </div>
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="parts-start">Start</label>
+            <input id="parts-start" type="text" value="00:00" placeholder="00:00" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-sm font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="parts-end">Finish <span class="text-slate-500">(blank = video end)</span></label>
+            <input id="parts-end" type="text" placeholder="e.g. 05:30" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-sm font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="parts-duration">Part Length (seconds)</label>
+            <input id="parts-duration" type="number" min="5" max="3600" step="5" value="90" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-sm font-mono-num text-white focus:outline-none" />
+          </div>
+          <div class="lg:col-span-2 flex gap-2">
+            <button id="btn-run-parts" type="button" class="flex-1 px-3 py-2.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#0B0E14] font-semibold text-sm transition cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.2)]">Split Video</button>
+            <button id="btn-stop-parts" type="button" disabled class="flex-1 px-3 py-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition cursor-pointer">Stop</button>
+          </div>
+        </div>
+        <div class="text-[11px] text-slate-500">Time format: seconds, MM:SS, or HH:MM:SS. Leave Finish blank to use the end of the video.</div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5" for="parts-output-dir">Output Parent Folder <span class="text-slate-500">(Optional — a new named parts folder is created inside)</span></label>
+          <div class="flex gap-2">
+            <input id="parts-output-dir" type="text" placeholder="Defaults to the source video's folder" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-parts-browse-output" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white shrink-0 cursor-pointer">Browse</button>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500">Clips are re-encoded for accurate boundaries using FFmpeg's H.264/AAC encoders. Original files are not modified; existing output folders are preserved and never overwritten.</p>
+      </div>
+
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div id="parts-status-label" class="text-sm font-medium text-slate-200">Ready to split</div>
+            <div id="parts-status-detail" class="text-[11px] text-slate-500 mt-0.5">Choose a source video and set the desired clip length.</div>
+          </div>
+          <div id="parts-progress-label" class="font-mono-num text-sm text-amber-400">0%</div>
+        </div>
+        <div class="h-2 rounded-full bg-[#0B0E14] overflow-hidden border border-[#1E2430]">
+          <div id="parts-progress-bar" class="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Generated Parts</h2>
+          <p id="parts-results-summary" class="text-[11px] text-slate-500 mt-0.5">No parts generated yet.</p>
+        </div>
+        <button id="btn-parts-open-folder" type="button" disabled class="px-3.5 py-2 rounded-lg bg-[#131823] border border-[#283142] text-xs font-medium text-emerald-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Parts Folder</button>
+      </div>
+      <div id="parts-results" class="space-y-2">
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-7 text-center text-sm text-slate-500">Your numbered clips will appear here after splitting.</div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 9: AUDIO STITCHER ==================== -->
+    <section id="page-audio" class="page-view hidden max-w-[1360px] mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-slate-400 font-medium">Page 9</div>
+          <h1 class="text-[26px] font-bold tracking-tight text-white">Audio Stitcher</h1>
+          <p class="text-sm text-slate-400 mt-0.5">Join multiple audio tracks one after another into a single MP3</p>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-xs font-medium text-cyan-300">Sequence matters • Reorder before stitching</div>
+      </div>
+
+      <div id="audio-stitch-dropzone" class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-sm font-semibold text-white">Source Audio</div>
+            <div class="text-[11px] text-slate-500 mt-1">Add at least two files. Tracks are appended in the order shown below.</div>
+          </div>
+          <label for="audio-stitch-file-input" class="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-cyan-300 hover:border-cyan-500/50 cursor-pointer">Upload Audio Files</label>
+          <input id="audio-stitch-file-input" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif" multiple class="hidden" />
+        </div>
+        <div class="flex gap-2">
+          <input id="audio-stitch-path" type="text" placeholder="Browse or paste an audio file path..." class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-cyan-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <button id="btn-audio-stitch-browse" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white cursor-pointer">Browse</button>
+          <button id="btn-audio-stitch-add" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-cyan-500/30 text-xs font-medium text-cyan-300 cursor-pointer">+ Add</button>
+        </div>
+        <div id="audio-stitch-list" class="space-y-2">
+          <div class="rounded-lg border border-dashed border-[#283142] p-5 text-center text-xs text-slate-500">Drop audio files here or add them above.</div>
+        </div>
+      </div>
+
+      <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-5 space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="audio-stitch-output-name">Output Filename</label>
+            <input id="audio-stitch-output-name" type="text" value="stitched_audio.mp3" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-cyan-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5" for="audio-stitch-output-dir">Output Folder <span class="text-slate-500">(blank = first track's folder)</span></label>
+            <div class="flex gap-2">
+              <input id="audio-stitch-output-dir" type="text" placeholder="Optional output folder" class="flex-1 min-w-0 bg-[#0B0E14] border border-[#1E2430] focus:border-cyan-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+              <button id="btn-audio-stitch-browse-output" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] hover:bg-[#192030] border border-[#283142] text-xs font-medium text-slate-300 hover:text-white cursor-pointer">Browse</button>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2430] pt-4">
+          <div id="audio-stitch-status" class="text-xs text-slate-400">Ready — add two or more audio tracks.</div>
+          <button id="btn-audio-stitch-run" type="button" disabled class="px-5 py-2.5 rounded-lg bg-[#06B6D4] hover:bg-cyan-400 text-[#0B0E14] font-semibold text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Stitch Audio</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-3">
+        <div id="audio-stitch-result" class="text-xs font-mono-num text-slate-400 truncate">No combined audio created yet.</div>
+        <button id="btn-audio-stitch-open-folder" type="button" disabled class="px-3.5 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-emerald-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Output Folder</button>
+      </div>
+    </section>
+
   </main>
 
   <!-- ==================== MODAL: ADD PROJECT TO QUEUE ==================== -->
@@ -868,19 +1066,31 @@
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Voiceover Audio (.MP3 / .WAV)</label>
-          <input id="q-audio" type="text" required placeholder="c:\video file\Story_4\voiceover.mp3" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <div class="flex gap-2">
+            <input id="q-audio" type="text" required placeholder="c:\video file\Story_4\voiceover.mp3" class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-q-browse-audio" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs text-slate-300 hover:text-white cursor-pointer">Browse</button>
+          </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Scene Images Folder</label>
-          <input id="q-images" type="text" required placeholder="c:\video file\Story_4\images" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <div class="flex gap-2">
+            <input id="q-images" type="text" required placeholder="c:\video file\Story_4\images" class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-q-browse-images" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs text-slate-300 hover:text-white cursor-pointer">Browse</button>
+          </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Prompts / Script (.TXT) <span class="text-slate-500">(Optional)</span></label>
-          <input id="q-script" type="text" placeholder="c:\video file\Story_4\prompts.txt" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <div class="flex gap-2">
+            <input id="q-script" type="text" placeholder="c:\video file\Story_4\prompts.txt" class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-q-browse-script" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs text-slate-300 hover:text-white cursor-pointer">Browse</button>
+          </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Output Folder</label>
-          <input id="q-output" type="text" required placeholder="c:\video file\Story_4\output" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+          <div class="flex gap-2">
+            <input id="q-output" type="text" required placeholder="c:\video file\Story_4\output" class="min-w-0 flex-1 bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
+            <button id="btn-q-browse-output" type="button" class="px-3 py-2 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs text-slate-300 hover:text-white cursor-pointer">Browse</button>
+          </div>
         </div>
         <div class="flex items-center justify-between pt-1">
           <div>
@@ -913,7 +1123,36 @@
           <button id="btn-close-browse" type="button" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
         </div>
       </div>
+      <div class="px-4 py-3 border-b border-[#1E2430]">
+        <label class="sr-only" for="browse-search">Filter files and folders</label>
+        <input id="browse-search" type="search" placeholder="Filter files and folders..." autocomplete="off" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none" />
+      </div>
       <div id="browse-entries-list" class="p-3 overflow-y-auto space-y-1 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SCENE LIGHTBOX ==================== -->
+  <div id="modal-scene-lightbox" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#0F131C] border border-[#1E2430] rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-5 py-3 border-b border-[#1E2430] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span id="lb-title" class="text-sm font-semibold font-mono-num text-white">#01 • 00:00.0</span>
+          <span id="lb-badge" class="px-2 py-0.5 rounded border text-[10px] font-semibold">NORMAL</span>
+          <span id="lb-dur" class="text-xs font-mono-num text-cyan-400">0.0s</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-lb-prev" type="button" class="px-2.5 py-1 rounded-lg bg-[#131823] hover:bg-[#1E2430] border border-[#283142] text-xs text-slate-300 cursor-pointer">&larr; Prev</button>
+          <button id="btn-lb-next" type="button" class="px-2.5 py-1 rounded-lg bg-[#131823] hover:bg-[#1E2430] border border-[#283142] text-xs text-slate-300 cursor-pointer">Next &rarr;</button>
+          <button id="btn-lb-close" type="button" class="text-slate-400 hover:text-white text-xl leading-none ml-2 cursor-pointer">&times;</button>
+        </div>
+      </div>
+      <div class="p-4 bg-[#0B0E14] flex items-center justify-center overflow-hidden">
+        <img id="lb-img" src="" alt="Scene Preview" class="max-h-[58vh] w-auto rounded-lg border border-[#1E2430] object-contain" />
+      </div>
+      <div class="p-4 border-t border-[#1E2430] bg-[#131823] overflow-y-auto max-h-[20vh]">
+        <div id="lb-description-label" class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Scene details</div>
+        <div id="lb-transcript" class="text-sm text-slate-200 leading-relaxed"></div>
+      </div>
     </div>
   </div>
 

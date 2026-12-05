@@ -8,6 +8,7 @@ import shutil
 import sys
 import threading
 from typing import Any
+import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,10 +21,12 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from image_arranger import run_image_arrange
+from audio_stitcher import AUDIO_EXTS, stitch_audio_files
+from instagram_parts import VIDEO_EXTS, VideoSplitStopped, split_video_into_parts
 from queue_manager import QueueManager, open_folder_in_explorer
 from render_engine import RenderEngine
 from scene_checker import run_scene_check
-from video_analyzer import run_video_analysis
+from video_analyzer import _classify_pacing, run_video_analysis
 from whisper_matcher import IMAGE_EXTS, compute_waveform, probe_audio_duration, run_whisper_match
 
 STATIC_DIR = APP_DIR / "static"
@@ -140,6 +143,20 @@ class VideoAnalyzeReq(BaseModel):
     end_sec: float | None = None
 
 
+class InstagramPartsReq(BaseModel):
+    video_path: str
+    output_dir: str = ""
+    part_duration_sec: float = 90.0
+    start_sec: float = 0.0
+    end_sec: float | None = None
+
+
+class AudioStitchReq(BaseModel):
+    audio_paths: list[str]
+    output_dir: str = ""
+    output_name: str = "stitched_audio.mp3"
+
+
 # ---------------- SPA Routes ----------------
 def _serve_spa() -> FileResponse:
     idx = STATIC_DIR / "index.html"
@@ -156,6 +173,8 @@ def _serve_spa() -> FileResponse:
 @app.get("/analyze")
 @app.get("/profiles")
 @app.get("/arrange")
+@app.get("/parts")
+@app.get("/audio")
 def spa_routes() -> FileResponse:
     return _serve_spa()
 
@@ -529,6 +548,42 @@ def api_analyze_load(req: AnalyzeLoadReq) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+@app.post("/api/analyze/reclassify")
+def api_analyze_reclassify(req: AnalyzeLoadReq) -> dict[str, Any]:
+    """Re-run improved multi-signal FIGHT/NORMAL/CALM pacing classifier on saved analysis."""
+    p = Path(req.path.strip().strip('"')).resolve()
+    if p.is_dir():
+        p = p / "video_analysis.json"
+    elif p.is_file() and p.suffix.lower() in {".mp4", ".mkv", ".mov", ".avi", ".webm"}:
+        cand = p.parent / f"{p.stem}_analysis" / "video_analysis.json"
+        if cand.exists():
+            p = cand
+    if not p.exists() or not p.is_file():
+        raise HTTPException(status_code=404, detail=f"Saved analysis not found: {p}")
+
+    d = json.loads(p.read_text(encoding="utf-8"))
+    cpm = d.get("cuts_per_min", [])
+    avg = float(d.get("avg_shot_sec", 5.0) or 5.0)
+    counts = {"FIGHT": 0, "NORMAL": 0, "CALM": 0}
+    for sc in d.get("scenes", []):
+        mi = min(len(cpm) - 1, max(0, int(float(sc.get("start", 0)) // 60))) if cpm else 0
+        local_cpm = cpm[mi] if cpm else 0
+        pacing = _classify_pacing(
+            float(sc.get("duration", 0)),
+            avg,
+            local_cpm=local_cpm,
+            transcript=sc.get("transcript", ""),
+        )
+        sc["pacing"] = pacing
+        counts[pacing] += 1
+
+    d["fight_scenes"] = counts["FIGHT"]
+    d["normal_scenes"] = counts["NORMAL"]
+    d["calm_scenes"] = counts["CALM"]
+    p.write_text(json.dumps(d, indent=2), encoding="utf-8")
+    return d
+
+
 @app.get("/api/analyze/profiles")
 def api_analyze_profiles() -> dict[str, Any]:
     """Discover all saved *_analysis/video_analysis.json profiles under workspace."""
@@ -583,6 +638,142 @@ async def api_arrange_run(req: ImageArrangeReq) -> dict[str, Any]:
         )
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404 if isinstance(exc, FileNotFoundError) else 400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------- Page 8: Instagram Video Parts ----------------
+_parts_lock = threading.Lock()
+_parts_stop_event = threading.Event()
+_parts_state: dict[str, Any] = {
+    "status": "IDLE",
+    "stage": "Ready",
+    "progress": 0.0,
+    "error": None,
+    "result": None,
+}
+
+
+def _run_instagram_parts_bg(req: InstagramPartsReq) -> None:
+    def on_progress(stage: str, progress: float) -> None:
+        with _parts_lock:
+            _parts_state["stage"] = stage
+            _parts_state["progress"] = round(max(0.0, min(100.0, progress)), 1)
+
+    try:
+        result = split_video_into_parts(
+            video_path=req.video_path,
+            output_dir=req.output_dir or None,
+            part_duration_sec=req.part_duration_sec,
+            start_sec=req.start_sec,
+            end_sec=req.end_sec,
+            progress_cb=on_progress,
+            stop_event=_parts_stop_event,
+        )
+        with _parts_lock:
+            _parts_state.update({
+                "status": "COMPLETED",
+                "stage": f"Created {result['part_count']} parts",
+                "progress": 100.0,
+                "error": None,
+                "result": result,
+            })
+    except VideoSplitStopped as exc:
+        with _parts_lock:
+            _parts_state.update({
+                "status": "STOPPED",
+                "stage": "Stopped by user",
+                "error": None,
+                "result": exc.result,
+            })
+    except Exception as exc:
+        with _parts_lock:
+            _parts_state.update({
+                "status": "ERROR",
+                "stage": "Splitting failed",
+                "error": str(exc),
+            })
+
+
+@app.post("/api/instagram-parts/run")
+def api_instagram_parts_run(req: InstagramPartsReq) -> dict[str, Any]:
+    video_path = Path(req.video_path.strip().strip('"')).expanduser().resolve()
+    if not video_path.exists() or not video_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Video file not found: {video_path}")
+    if video_path.suffix.lower() not in VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail=f"Unsupported video format: {video_path.suffix or '(no extension)'}")
+    if not 5 <= req.part_duration_sec <= 3600:
+        raise HTTPException(status_code=400, detail="Part duration must be between 5 and 3600 seconds.")
+    if req.start_sec < 0 or (req.end_sec is not None and req.end_sec <= req.start_sec):
+        raise HTTPException(status_code=400, detail="End time must be after a non-negative start time.")
+
+    with _parts_lock:
+        if _parts_state["status"] == "RUNNING":
+            raise HTTPException(status_code=409, detail="An Instagram parts job is already running.")
+        _parts_state.update({
+            "status": "RUNNING",
+            "stage": "Starting FFmpeg…",
+            "progress": 0.0,
+            "error": None,
+            "result": None,
+        })
+        _parts_stop_event.clear()
+
+    worker = threading.Thread(target=_run_instagram_parts_bg, args=(req,), daemon=True)
+    worker.start()
+    return {"ok": True, "status": "RUNNING"}
+
+
+@app.post("/api/instagram-parts/stop")
+def api_instagram_parts_stop() -> dict[str, Any]:
+    with _parts_lock:
+        if _parts_state["status"] not in ("RUNNING", "STOPPING"):
+            return {"ok": True, "status": _parts_state["status"]}
+        _parts_state["status"] = "STOPPING"
+        _parts_state["stage"] = "Stopping FFmpeg…"
+        _parts_stop_event.set()
+    return {"ok": True, "status": "STOPPING"}
+
+
+@app.get("/api/instagram-parts/status")
+def api_instagram_parts_status() -> dict[str, Any]:
+    with _parts_lock:
+        return dict(_parts_state)
+
+
+# ---------------- Page 9: Audio Stitcher ----------------
+@app.post("/api/audio-stitch/upload")
+def api_audio_stitch_upload(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    uploaded: list[dict[str, Any]] = []
+    for file in files:
+        safe_name = Path(file.filename or "audio.bin").name
+        if Path(safe_name).suffix.lower() not in AUDIO_EXTS:
+            raise HTTPException(status_code=400, detail=f"Unsupported audio format: {safe_name}")
+    for file in files:
+        safe_name = Path(file.filename or "audio.mp3").name
+        unique_name = f"{Path(safe_name).stem}_{uuid.uuid4().hex[:8]}{Path(safe_name).suffix.lower()}"
+        destination = UPLOAD_DIR / unique_name
+        with destination.open("wb") as output_file:
+            shutil.copyfileobj(file.file, output_file)
+        uploaded.append({"path": str(destination.resolve()), "filename": safe_name})
+    return {"ok": True, "files": uploaded}
+
+
+@app.post("/api/audio-stitch/run")
+async def api_audio_stitch_run(req: AudioStitchReq) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(
+            stitch_audio_files,
+            audio_paths=req.audio_paths,
+            output_dir=req.output_dir,
+            output_name=req.output_name,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

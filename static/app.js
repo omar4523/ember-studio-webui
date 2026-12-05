@@ -35,6 +35,7 @@
     },
     checker: {
       filter: 'all',
+      search: '',
       checkDuplicates: true,
       promptPaths: [],
       imageDirs: [],
@@ -42,14 +43,28 @@
     },
     analyze: {
       filter: 'all',
+      search: '',
       syncAudio: true,
       result: null,
+      lightboxIdx: -1,
     },
     arrange: {
       promptPaths: [],
       imageDirs: [],
       copyMode: true,
+      addPrefix: false,
       result: null,
+    },
+    parts: {
+      status: 'IDLE',
+      progress: 0,
+      result: null,
+      error: null,
+    },
+    audioStitch: {
+      files: [],
+      result: null,
+      running: false,
     },
   };
 
@@ -59,6 +74,8 @@
   let telemetryWs = null;
   let wsReconnectTimer = null;
   let queuePollTimer = null;
+  let lightboxItems = [];
+  let lightboxIndex = -1;
 
   // ==================== HELPERS ====================
   const $ = (id) => document.getElementById(id);
@@ -127,6 +144,23 @@
     return isNaN(num) ? null : Math.max(0, num);
   }
 
+  function parseClipTimeInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    if (!raw.includes(':')) {
+      const seconds = Number(raw);
+      return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+    }
+    const parts = raw.split(':');
+    if (parts.length !== 2 && parts.length !== 3) return null;
+    if (parts.some((part) => part.trim() === '' || !/^\d+(?:\.\d+)?$/.test(part.trim()))) return null;
+    const values = parts.map(Number);
+    const seconds = values.pop();
+    const minutes = values.pop();
+    if (seconds >= 60 || (values.length && minutes >= 60)) return null;
+    return values.length ? values[0] * 3600 + minutes * 60 + seconds : minutes * 60 + seconds;
+  }
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -141,17 +175,162 @@
     el.setAttribute('aria-pressed', String(Boolean(isOn)));
   }
 
+  function showSceneLightboxAt(index) {
+    if (index < 0 || index >= lightboxItems.length) return;
+    lightboxIndex = index;
+    const item = lightboxItems[index];
+    const imagePath = item.thumb_path || item.image_path || item.arranged_path;
+    const sceneNumber = item.index ?? item.seq ?? index + 1;
+    const timestamp = Number.isFinite(Number(item.start)) ? formatTimestamp(item.start) : '';
+    const title = item.video_name || item.filename || item.arranged_name || `Scene ${sceneNumber}`;
+    const detailText = item.transcript || item.text || item.description || title;
+    const duration = Number(item.duration) || Math.max(0, Number(item.end) - Number(item.start));
+    const confidence = Number(item.confidence);
+    const badge = item.pacing || item.status || (Number.isFinite(confidence) && confidence > 0
+      ? `${Math.round(confidence * 100)}% Match`
+      : '');
+
+    $('lb-title').textContent = `${String(title).length > 44 ? `${String(title).slice(0, 41)}...` : title}${timestamp ? ` • ${timestamp}` : ''}`;
+    $('lb-badge').textContent = badge;
+    $('lb-badge').className = `px-2 py-0.5 rounded border text-[10px] font-semibold ${
+      item.pacing === 'FIGHT'
+        ? 'bg-amber-500/15 text-amber-400 border-amber-500/35'
+        : item.pacing === 'CALM' || item.status === 'OK'
+        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
+        : item.status === 'MISSING'
+        ? 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+        : 'bg-slate-700/30 text-slate-300 border-slate-600/40'
+    }`;
+    $('lb-badge').classList.toggle('hidden', !badge);
+    $('lb-dur').textContent = duration > 0 ? `${duration.toFixed(1)}s` : '';
+    $('lb-dur').classList.toggle('hidden', duration <= 0);
+    if (imagePath) {
+      $('lb-img').src = `/api/browse?path=${encodeURIComponent(imagePath)}&thumbnail=1`;
+    } else {
+      $('lb-img').removeAttribute('src');
+    }
+    $('lb-img').alt = `Preview of ${title}`;
+    $('lb-transcript').textContent = detailText || '(no additional scene details)';
+    $('lb-description-label').textContent = item.transcript ? 'Spoken story audio' : 'Scene details';
+    $('btn-lb-prev').disabled = index === 0;
+    $('btn-lb-next').disabled = index === lightboxItems.length - 1;
+    $('modal-scene-lightbox').classList.remove('hidden');
+  }
+
+  function openSceneLightbox(items, index) {
+    lightboxItems = Array.isArray(items) ? items : [items];
+    showSceneLightboxAt(index);
+  }
+
+  function initSceneLightbox() {
+    window._openSceneLightbox = openSceneLightbox;
+    $('btn-lb-close').addEventListener('click', () => $('modal-scene-lightbox').classList.add('hidden'));
+    $('btn-lb-prev').addEventListener('click', () => showSceneLightboxAt(lightboxIndex - 1));
+    $('btn-lb-next').addEventListener('click', () => showSceneLightboxAt(lightboxIndex + 1));
+    $('modal-scene-lightbox').addEventListener('click', (event) => {
+      if (event.target === $('modal-scene-lightbox')) $('modal-scene-lightbox').classList.add('hidden');
+    });
+    document.addEventListener('keydown', (event) => {
+      if ($('modal-scene-lightbox').classList.contains('hidden')) return;
+      if (event.key === 'Escape') $('modal-scene-lightbox').classList.add('hidden');
+      if (event.key === 'ArrowLeft') showSceneLightboxAt(lightboxIndex - 1);
+      if (event.key === 'ArrowRight') showSceneLightboxAt(lightboxIndex + 1);
+    });
+  }
+
+  function initStudioBrowser() {
+    let browseParentPath = '';
+    let browseCurrentDir = '';
+    let browseEntries = [];
+    let browseOpts = { kind: 'all', allowFolderSelect: false, onSelect: null };
+    const modal = $('modal-browse-video');
+    const listEl = $('browse-entries-list');
+    const searchInput = $('browse-search');
+
+    const renderBrowseEntries = () => {
+      const query = searchInput.value.trim().toLowerCase();
+      const filtered = browseEntries.filter((entry) => entry.name.toLowerCase().includes(query));
+      listEl.innerHTML = '';
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="p-4 text-xs text-slate-500">${browseEntries.length ? 'No names match this filter.' : 'No matching files or folders here.'}</div>`;
+        return;
+      }
+      filtered.forEach((entry) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'w-full text-left px-3 py-2 rounded-lg hover:bg-[#131823] border border-transparent hover:border-[#283142] flex items-center justify-between gap-3 text-xs cursor-pointer';
+        row.disabled = !entry.is_dir && browseOpts.allowFileSelect === false;
+        if (row.disabled) row.classList.add('opacity-50', 'cursor-not-allowed');
+        const icon = entry.is_dir ? '📁' : (browseOpts.kind === 'video' ? '🎬' : '📄');
+        const sizeText = entry.is_dir ? 'Folder' : `${(entry.size / 1024).toFixed(1)} KB`;
+        row.innerHTML = `<span class="flex items-center gap-2.5 min-w-0"><span class="shrink-0">${icon}</span><span class="truncate text-slate-200 font-mono-num">${escapeHtml(entry.name)}</span></span><span class="text-[11px] text-slate-500 font-mono-num shrink-0">${sizeText}</span>`;
+        row.addEventListener('click', () => {
+          if (entry.is_dir) {
+            loadBrowseDir(entry.path);
+          } else if (browseOpts.allowFileSelect !== false && browseOpts.onSelect) {
+            browseOpts.onSelect(entry.path, entry.name, false);
+            modal.classList.add('hidden');
+          }
+        });
+        listEl.appendChild(row);
+      });
+    };
+
+    const loadBrowseDir = async (dirPath) => {
+      listEl.innerHTML = '<div class="p-4 text-xs text-slate-400">Loading...</div>';
+      try {
+        const data = await apiJson(`/api/browse?path=${encodeURIComponent(dirPath || '')}&kind=${encodeURIComponent(browseOpts.kind || 'all')}`);
+        browseCurrentDir = data.path || '';
+        browseParentPath = data.parent || '';
+        browseEntries = data.entries || [];
+        $('browse-current-path').textContent = browseCurrentDir;
+        $('btn-browse-up').disabled = !browseParentPath || browseParentPath === browseCurrentDir;
+        searchInput.value = '';
+        renderBrowseEntries();
+      } catch (error) {
+        browseEntries = [];
+        listEl.innerHTML = `<div class="p-4 text-xs text-rose-400">${escapeHtml(error.message)}</div>`;
+      }
+    };
+
+    window._openStudioBrowser = (options) => {
+      browseOpts = options;
+      $('browse-modal-title').textContent = options.title || 'Browse Files';
+      $('btn-browse-select-folder').classList.toggle('hidden', !options.allowFolderSelect);
+      modal.classList.remove('hidden');
+      loadBrowseDir(options.initialPath || '');
+    };
+
+    searchInput.addEventListener('input', renderBrowseEntries);
+    $('btn-browse-select-folder').addEventListener('click', () => {
+      if (browseCurrentDir && browseOpts.onSelect) {
+        browseOpts.onSelect(browseCurrentDir, browseCurrentDir.split(/[\\/]/).pop(), true);
+        modal.classList.add('hidden');
+      }
+    });
+    $('btn-close-browse').addEventListener('click', () => modal.classList.add('hidden'));
+    $('btn-browse-up').addEventListener('click', () => {
+      if (browseParentPath) loadBrowseDir(browseParentPath);
+    });
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) modal.classList.add('hidden');
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') modal.classList.add('hidden');
+    });
+  }
+
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(hash)) return hash;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(path)) return path;
+    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(path)) return path;
     return 'whisper';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange'].includes(route)) route = 'whisper';
+    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(route)) route = 'whisper';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -174,6 +353,8 @@
       fetchQueueList();
     } else if (route === 'profiles') {
       fetchSavedProfiles();
+    } else if (route === 'parts') {
+      refreshInstagramPartsStatus();
     }
   }
 
@@ -227,15 +408,17 @@
     if (!state.whisper.imagesDirs.includes(cleaned)) {
       state.whisper.imagesDirs.push(cleaned);
       state.whisper.imagesDir = state.whisper.imagesDirs[0];
-      renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', (idx) => {
-        state.whisper.imagesDirs.splice(idx, 1);
-        state.whisper.imagesDir = state.whisper.imagesDirs[0] || '';
-        renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', arguments.callee);
-        updateWhisperCardStates();
-      });
+      renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', removeWhisperImageDir);
       scanImagesFolder(cleaned);
       updateWhisperCardStates();
     }
+  }
+
+  function removeWhisperImageDir(index) {
+    state.whisper.imagesDirs.splice(index, 1);
+    state.whisper.imagesDir = state.whisper.imagesDirs[0] || '';
+    renderWhisperChips('whisper-imgdirs-chips', state.whisper.imagesDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', removeWhisperImageDir);
+    updateWhisperCardStates();
   }
 
   function addWhisperScriptPath(raw) {
@@ -244,14 +427,16 @@
     if (!state.whisper.scriptPaths.includes(cleaned)) {
       state.whisper.scriptPaths.push(cleaned);
       state.whisper.scriptPath = state.whisper.scriptPaths[0];
-      renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', (idx) => {
-        state.whisper.scriptPaths.splice(idx, 1);
-        state.whisper.scriptPath = state.whisper.scriptPaths[0] || '';
-        renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', arguments.callee);
-        updateWhisperCardStates();
-      });
+      renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', removeWhisperScriptPath);
       updateWhisperCardStates();
     }
+  }
+
+  function removeWhisperScriptPath(index) {
+    state.whisper.scriptPaths.splice(index, 1);
+    state.whisper.scriptPath = state.whisper.scriptPaths[0] || '';
+    renderWhisperChips('whisper-scripts-chips', state.whisper.scriptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', removeWhisperScriptPath);
+    updateWhisperCardStates();
   }
 
   async function uploadWhisperFile(file, kind) {
@@ -370,10 +555,10 @@
         <div class="w-[216px] shrink-0 bg-[#0B0E14] border border-[#1E2430] hover:border-[#283142] rounded-xl p-2.5 space-y-2.5 transition">
           <div class="relative aspect-video rounded-lg overflow-hidden bg-[#0F131C] border border-[#1E2430]">
             ${thumbSrc
-              ? `<img src="${thumbSrc}" alt="Scene ${sc.index}" class="w-full h-full object-cover" loading="lazy" />`
-              : `<div class="w-full h-full flex items-center justify-center text-xs text-slate-600">Scene ${sc.index}</div>`
+              ? `<button type="button" data-whisper-preview="${idx}" aria-label="Preview scene ${sc.index}" class="whisper-scene-preview scene-preview absolute inset-0 w-full h-full cursor-zoom-in"><img src="${thumbSrc}" alt="Scene ${sc.index}" class="w-full h-full object-cover" loading="lazy" /></button>`
+              : `<button type="button" data-whisper-preview="${idx}" aria-label="Preview scene ${sc.index}" class="whisper-scene-preview scene-preview absolute inset-0 w-full h-full flex items-center justify-center text-xs text-slate-600 cursor-zoom-in">Scene ${sc.index}</button>`
             }
-            <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-slate-200">#${String(sc.index).padStart(2, '0')}</span>
+            <span class="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-slate-200">#${String(sc.index).padStart(2, '0')}</span>
           </div>
           <div class="flex items-center justify-between gap-2">
             <button type="button" data-scene-idx="${idx}" class="btn-edit-ts px-2.5 py-1 rounded-md bg-[#131823] border border-[#1E2430] hover:border-amber-500/60 text-xs font-mono-num text-slate-200 cursor-pointer transition" title="Click to adjust start timestamp">
@@ -390,6 +575,10 @@
       `;
     }).join('');
 
+    strip.querySelectorAll('.whisper-scene-preview').forEach((button) => {
+      button.addEventListener('click', () => openSceneLightbox(scenes, Number(button.dataset.whisperPreview)));
+    });
+
     // Wire click-to-adjust timestamp pills
     strip.querySelectorAll('.btn-edit-ts').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -398,6 +587,7 @@
         if (!sc) return;
 
         const input = document.createElement('input');
+        let committed = false;
         input.type = 'text';
         input.value = formatTimestamp(sc.start);
         input.className = 'w-[76px] px-2 py-0.5 rounded-md bg-[#0F131C] border border-amber-500 text-xs font-mono-num text-amber-300 focus:outline-none';
@@ -406,6 +596,8 @@
         input.select();
 
         const commit = () => {
+          if (committed) return;
+          committed = true;
           const parsed = parseTimestampInput(input.value);
           if (parsed !== null) {
             const minAllowed = idx > 0 ? state.whisper.scenes[idx - 1].start + 0.5 : 0;
@@ -540,6 +732,9 @@
       });
       state.whisper.timelinePath = saved.timeline_path || state.whisper.timelinePath;
       state.whisper.modified = false;
+      $('render-timeline-path').value = state.whisper.timelinePath;
+      $('render-audio-path').value = state.whisper.audioPath;
+      $('render-output-dir').value = state.whisper.outputDir;
       $('whisper-sync-status').textContent = 'Locked';
 
       // Start render immediately on Page 2
@@ -566,6 +761,45 @@
   }
 
   function initWhisperPage() {
+    $('btn-whisper-browse-audio').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Voiceover Audio',
+        kind: 'audio',
+        initialPath: $('input-audio-path').value.trim(),
+        onSelect: (path, name) => {
+          state.whisper.audioPath = path;
+          $('input-audio-path').value = path;
+          $('audio-card-sub').textContent = name;
+          updateWhisperCardStates();
+        },
+      });
+    });
+    $('btn-whisper-browse-imgdir').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose a Scene Images Folder',
+        kind: 'images',
+        allowFolderSelect: true,
+        allowFileSelect: false,
+        initialPath: state.whisper.imagesDir,
+        onSelect: (path, name) => {
+          addWhisperImageDir(path);
+          $('images-card-sub').textContent = `${name} selected`;
+        },
+      });
+    });
+    $('btn-whisper-browse-script').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Prompts or Script',
+        kind: 'txt',
+        initialPath: $('input-script-path').value.trim(),
+        onSelect: (path, name) => {
+          addWhisperScriptPath(path);
+          $('script-card-sub').textContent = `${state.whisper.scriptPaths.length} script file(s) added`;
+          showToast(`Added script: ${name}`, 'success');
+        },
+      });
+    });
+
     // Audio Dropzone
     const dzAudio = $('dropzone-audio');
     const fileAudio = $('file-input-audio');
@@ -940,8 +1174,10 @@
     const pct = totSeg > 0 ? Math.round((compSeg / totSeg) * 100) : 0;
     $('overall-render-pct').textContent = `${pct}%`;
     $('render-overall-bar').style.width = `${pct}%`;
+    $('render-batch-label').textContent = `Batches: ${data.completed_batches || 0} / ${data.total_batches || 0}`;
     $('render-job-name').textContent = data.project_name || 'No active render';
     $('render-job-output').textContent = data.output_file ? `Output: ${data.output_file}` : 'Output: --';
+    $('btn-render-open-out').disabled = !data.output_file;
 
     // Sync config controls
     $('slider-max-workers').value = String(state.render.maxWorkers);
@@ -1021,6 +1257,33 @@
     buildSegmentedMeters();
     renderWorkersList([], 5);
 
+    $('btn-render-browse-timeline').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose a Saved Timeline JSON',
+        kind: 'all',
+        initialPath: $('render-timeline-path').value.trim(),
+        onSelect: (path) => { $('render-timeline-path').value = path; },
+      });
+    });
+    $('btn-render-browse-audio').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose the Render Audio Track',
+        kind: 'audio',
+        initialPath: $('render-audio-path').value.trim(),
+        onSelect: (path) => { $('render-audio-path').value = path; },
+      });
+    });
+    $('btn-render-browse-output').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose the Render Output Folder',
+        kind: 'all',
+        allowFolderSelect: true,
+        allowFileSelect: false,
+        initialPath: $('render-output-dir').value.trim(),
+        onSelect: (path) => { $('render-output-dir').value = path; },
+      });
+    });
+
     $('slider-max-workers').addEventListener('input', (e) => {
       $('config-max-workers-val').textContent = e.target.value;
     });
@@ -1055,17 +1318,19 @@
     });
 
     $('btn-start-render').addEventListener('click', async () => {
-      if (!state.whisper.timelinePath) {
-        showToast('Lock a Whisper timeline first on Page 1, or start a job from Page 3 Auto Queue.', 'amber');
+      const timelinePath = $('render-timeline-path').value.trim() || state.whisper.timelinePath;
+      const audioPath = $('render-audio-path').value.trim() || state.whisper.audioPath;
+      if (!timelinePath || !audioPath) {
+        showToast('Choose a timeline JSON and audio track, or create a timeline on Page 1.', 'amber');
         return;
       }
       try {
         await apiJson('/api/render/start', {
           method: 'POST',
           body: JSON.stringify({
-            timeline_path: state.whisper.timelinePath,
-            audio_path: state.whisper.audioPath,
-            output_dir: state.whisper.outputDir || '',
+            timeline_path: timelinePath,
+            audio_path: audioPath,
+            output_dir: $('render-output-dir').value.trim() || state.whisper.outputDir || '',
             max_workers: state.render.maxWorkers,
             auto_heal: state.render.autoHeal,
             auto_fallback: state.render.autoFallback,
@@ -1298,6 +1563,30 @@
     $('btn-open-add-modal').addEventListener('click', () => modal.classList.remove('hidden'));
     $('btn-close-add-modal').addEventListener('click', closeModal);
     $('btn-cancel-add-modal').addEventListener('click', closeModal);
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) closeModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeModal();
+    });
+
+    [
+      { button: 'btn-q-browse-audio', input: 'q-audio', kind: 'audio', title: 'Choose Queue Voiceover Audio' },
+      { button: 'btn-q-browse-images', input: 'q-images', kind: 'images', title: 'Choose Queue Scene Images Folder', folder: true, files: false },
+      { button: 'btn-q-browse-script', input: 'q-script', kind: 'txt', title: 'Choose Queue Prompts or Script' },
+      { button: 'btn-q-browse-output', input: 'q-output', kind: 'all', title: 'Choose Queue Output Folder', folder: true, files: false },
+    ].forEach((config) => {
+      $(config.button).addEventListener('click', () => {
+        window._openStudioBrowser({
+          title: config.title,
+          kind: config.kind,
+          allowFolderSelect: Boolean(config.folder),
+          allowFileSelect: config.files !== false,
+          initialPath: $(config.input).value.trim(),
+          onSelect: (path) => { $(config.input).value = path; },
+        });
+      });
+    });
 
     let runWhisperModal = true;
     $('q-run-whisper').addEventListener('click', () => {
@@ -1362,9 +1651,14 @@
     }
 
     const filter = state.checker.filter;
+    const q = (state.checker.search || '').trim().toLowerCase();
     const filtered = data.items.filter((item) => {
-      if (filter === 'issues') return item.status !== 'OK';
-      if (filter === 'ok') return item.status === 'OK';
+      if (filter === 'issues' && item.status === 'OK') return false;
+      if (filter === 'ok' && item.status !== 'OK') return false;
+      if (q) {
+        const hay = `${item.tag} ${(item.issues || []).join(' ')} ${item.source_file || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
 
@@ -1390,7 +1684,7 @@
         : 'bg-amber-500/15 text-amber-400 border-amber-500/30';
 
       const thumbHtml = item.image_path
-        ? `<img src="/api/browse?path=${encodeURIComponent(item.image_path)}&thumbnail=1" alt="${escapeHtml(item.tag)}" class="w-16 h-16 rounded-lg object-cover border border-[#1E2430] bg-[#0B0E14] shrink-0" />`
+        ? `<button type="button" class="checker-scene-preview scene-preview shrink-0 rounded-lg" aria-label="Preview scene ${escapeHtml(item.tag)}"><img src="/api/browse?path=${encodeURIComponent(item.image_path)}&thumbnail=1" alt="${escapeHtml(item.tag)}" class="w-16 h-16 rounded-lg object-cover border border-[#1E2430] bg-[#0B0E14]" /></button>`
         : `<div class="w-16 h-16 rounded-lg border border-dashed border-rose-500/40 bg-[#0B0E14] flex items-center justify-center text-[10px] font-mono-num text-rose-400 shrink-0">NO IMG</div>`;
 
       const metaLine = item.image_path
@@ -1415,6 +1709,15 @@
           ${issuesHtml}
         </div>
       `;
+      const preview = card.querySelector('.checker-scene-preview');
+      if (preview) {
+        preview.addEventListener('click', () => openSceneLightbox([{
+          image_path: item.image_path,
+          index: item.tag,
+          status: item.status,
+          description: `${item.status}${item.issues?.length ? ` • ${item.issues.join(', ')}` : ''}`,
+        }], 0));
+      }
       grid.appendChild(card);
     });
   }
@@ -1511,6 +1814,32 @@
   }
 
   function initCheckerPage() {
+    $('btn-chk-browse-prompts').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Prompt Files or Folder',
+        kind: 'txt',
+        allowFolderSelect: true,
+        initialPath: $('checker-prompts-path').value.trim(),
+        onSelect: (path) => {
+          addCheckerPromptPath(path);
+          $('checker-prompts-path').value = '';
+        },
+      });
+    });
+    $('btn-chk-browse-imgdir').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose a Scene Images Folder',
+        kind: 'images',
+        allowFolderSelect: true,
+        allowFileSelect: false,
+        initialPath: $('checker-images-dir').value.trim(),
+        onSelect: (path) => {
+          addCheckerImageDir(path);
+          $('checker-images-dir').value = '';
+        },
+      });
+    });
+
     $('checker-dup-toggle').addEventListener('click', () => {
       state.checker.checkDuplicates = !state.checker.checkDuplicates;
       setToggleState($('checker-dup-toggle'), state.checker.checkDuplicates);
@@ -1586,6 +1915,10 @@
         });
         renderCheckerResults();
       });
+    });
+    $('chk-search-input').addEventListener('input', (event) => {
+      state.checker.search = event.target.value;
+      renderCheckerResults();
     });
 
     $('btn-run-checker').addEventListener('click', async () => {
@@ -1709,15 +2042,25 @@
     $('an-kpi-calm').textContent = String(data.calm_scenes ?? 0);
     $('an-meta-sub').textContent = `${data.video_name} • ${data.width}x${data.height} @ ${data.fps}fps • Median ${data.median_shot_sec}s • Grid: scene_grid_all.jpg`;
     $('btn-an-open-dir').disabled = !data.output_dir;
+    $('btn-an-reclassify').disabled = !data.scenes.length;
+    $('btn-an-export-edit').disabled = !data.scenes.length;
     $('btn-an-export-txt').disabled = !data.scenes.length;
     $('btn-an-export-json').disabled = !data.scenes.length;
 
     renderAnalyzePacingChart(data.cuts_per_min || []);
 
     const filter = state.analyze.filter;
-    const filtered = data.scenes.filter((s) => (filter === 'all' ? true : s.pacing === filter));
+    const q = (state.analyze.search || '').trim().toLowerCase();
+    const filtered = data.scenes.filter((s) => {
+      if (filter !== 'all' && s.pacing !== filter) return false;
+      if (q) {
+        const hay = `#${s.index} ${s.pacing} ${s.transcript || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
     if (filtered.length === 0) {
-      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No scenes match this pacing filter.</div>`;
+      grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No scenes match this filter / search.</div>`;
       return;
     }
 
@@ -1733,10 +2076,10 @@
         : 'bg-slate-700/30 text-slate-300 border-slate-600/40';
 
       const card = document.createElement('div');
-      card.className = `bg-[#131823] border ${borderCls} rounded-xl overflow-hidden flex flex-col transition hover:border-[#283142]`;
+      card.className = `bg-[#131823] border ${borderCls} rounded-xl overflow-hidden flex flex-col scene-card-clickable hover:border-[#283142]`;
       card.innerHTML = `
         <div class="relative aspect-video bg-[#0B0E14]">
-          <img src="/api/browse?path=${encodeURIComponent(sc.thumb_path)}&thumbnail=1" alt="Scene ${sc.index}" class="w-full h-full object-cover" loading="lazy" />
+          <button type="button" class="analyze-scene-preview scene-preview absolute inset-0 w-full h-full" aria-label="Preview scene ${sc.index}"><img src="/api/browse?path=${encodeURIComponent(sc.thumb_path)}&thumbnail=1" alt="Scene ${sc.index}" class="w-full h-full object-cover" loading="lazy" /></button>
           <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-white font-semibold">#${String(sc.index).padStart(2, '0')} • ${formatTimestamp(sc.start)}</span>
           <span class="absolute top-2 right-2 px-2 py-0.5 rounded border text-[10px] font-semibold ${badgeCls}">${escapeHtml(sc.pacing)}</span>
           <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono-num text-cyan-300">${sc.duration}s</span>
@@ -1745,6 +2088,13 @@
           ${sc.transcript ? escapeHtml(sc.transcript) : '<span class="text-slate-600 italic">No spoken dialogue in this cut</span>'}
         </div>
       `;
+      card.addEventListener('click', () => {
+        openSceneLightbox(data.scenes, data.scenes.indexOf(sc));
+      });
+      card.querySelector('.analyze-scene-preview').addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSceneLightbox(data.scenes, data.scenes.indexOf(sc));
+      });
       grid.appendChild(card);
     });
   }
@@ -1843,61 +2193,6 @@
       showToast('Cleared analyzer for a new video', 'info');
     });
 
-    // Shared File / Folder Browser Modal
-    let browseParentPath = '';
-    let browseCurrentDir = '';
-    let browseOpts = { kind: 'video', allowFolderSelect: false, onSelect: null };
-
-    const loadBrowseDir = async (dirPath) => {
-      const listEl = $('browse-entries-list');
-      listEl.innerHTML = '<div class="p-4 text-xs text-slate-400">Loading...</div>';
-      try {
-        const data = await apiJson(`/api/browse?path=${encodeURIComponent(dirPath || '')}&kind=${encodeURIComponent(browseOpts.kind || 'all')}`);
-        browseCurrentDir = data.path || '';
-        $('browse-current-path').textContent = browseCurrentDir;
-        browseParentPath = data.parent || '';
-        listEl.innerHTML = '';
-        if (!data.entries || data.entries.length === 0) {
-          listEl.innerHTML = '<div class="p-4 text-xs text-slate-500">No matching files or folders here.</div>';
-          return;
-        }
-        data.entries.forEach((ent) => {
-          const row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'w-full text-left px-3 py-2 rounded-lg hover:bg-[#131823] border border-transparent hover:border-[#283142] flex items-center justify-between gap-3 text-xs cursor-pointer';
-          const icon = ent.is_dir ? '📁' : (browseOpts.kind === 'video' ? '🎬' : '📄');
-          const sizeTxt = ent.is_dir ? 'Folder' : `${(ent.size / 1024).toFixed(1)} KB`;
-          row.innerHTML = `<span class="flex items-center gap-2.5 min-w-0"><span class="shrink-0">${icon}</span><span class="truncate text-slate-200 font-mono-num">${escapeHtml(ent.name)}</span></span><span class="text-[11px] text-slate-500 font-mono-num shrink-0">${sizeTxt}</span>`;
-          row.addEventListener('click', () => {
-            if (ent.is_dir) {
-              loadBrowseDir(ent.path);
-            } else if (browseOpts.onSelect) {
-              browseOpts.onSelect(ent.path, ent.name, false);
-              $('modal-browse-video').classList.add('hidden');
-            }
-          });
-          listEl.appendChild(row);
-        });
-      } catch (err) {
-        listEl.innerHTML = `<div class="p-4 text-xs text-rose-400">${escapeHtml(err.message)}</div>`;
-      }
-    };
-
-    window._openStudioBrowser = (opts) => {
-      browseOpts = opts;
-      $('browse-modal-title').textContent = opts.title || 'Browse Files';
-      $('btn-browse-select-folder').classList.toggle('hidden', !opts.allowFolderSelect);
-      $('modal-browse-video').classList.remove('hidden');
-      loadBrowseDir(opts.initialPath || '');
-    };
-
-    $('btn-browse-select-folder').addEventListener('click', () => {
-      if (browseCurrentDir && browseOpts.onSelect) {
-        browseOpts.onSelect(browseCurrentDir, browseCurrentDir.split(/[\\/]/).pop(), true);
-        $('modal-browse-video').classList.add('hidden');
-      }
-    });
-
     $('btn-browse-video').addEventListener('click', () => {
       window._openStudioBrowser({
         title: 'Choose Reference / Story Video',
@@ -1910,11 +2205,6 @@
         },
       });
     });
-    $('btn-close-browse').addEventListener('click', () => $('modal-browse-video').classList.add('hidden'));
-    $('btn-browse-up').addEventListener('click', () => {
-      if (browseParentPath) loadBrowseDir(browseParentPath);
-    });
-
     $('btn-load-analyze').addEventListener('click', async () => {
       const p = $('analyze-video-path').value.trim();
       if (!p) {
@@ -2027,6 +2317,58 @@
       downloadBlob(JSON.stringify(d, null, 2), `${base}_analysis.json`, 'application/json;charset=utf-8');
       showToast('Exported analysis .JSON', 'success');
     });
+
+    $('analyze-search-input').addEventListener('input', (e) => {
+      state.analyze.search = e.target.value;
+      renderAnalyzeResults();
+    });
+
+    $('btn-an-reclassify').addEventListener('click', async () => {
+      const d = state.analyze.result;
+      if (!d) return;
+      const target = d.output_dir || d.video_path;
+      if (!target) return;
+      try {
+        const res = await apiJson('/api/analyze/reclassify', {
+          method: 'POST',
+          body: JSON.stringify({ path: target }),
+        });
+        state.analyze.result = res;
+        renderAnalyzeResults();
+        showToast(`Re-classified: ${res.fight_scenes} FIGHT, ${res.normal_scenes} NORMAL, ${res.calm_scenes} CALM`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('btn-an-export-edit').addEventListener('click', () => {
+      const d = state.analyze.result;
+      if (!d || !d.scenes?.length) return;
+      const editMap = {
+        FIGHT: 'Fast action cut / impact zoom, tight pacing (2-4s), optional shake on impact SFX',
+        NORMAL: 'Standard 9:16 vertical slide / Ken Burns pan, 0.30s smoothright transition',
+        CALM: 'Slow steady Ken Burns hold (8.5s+), gentle transition for dialogue/world-building',
+      };
+      const lines = [
+        `LONG VIDEO EDIT PLAN: ${d.video_name}`,
+        `Total Scenes: ${d.total_scenes} | Avg Shot: ${d.avg_shot_sec}s | Fight: ${d.fight_scenes} | Normal: ${d.normal_scenes} | Calm: ${d.calm_scenes}`,
+        '================================================================================',
+        '',
+      ];
+      d.scenes.forEach((sc) => {
+        const m = Math.floor(sc.start / 60);
+        const s = Math.floor(sc.start % 60);
+        const tag = `#${m}_${String(s).padStart(2, '0')}`;
+        lines.push(`=== Scene #${String(sc.index).padStart(4, '0')} | ${formatTimestamp(sc.start)} -> ${formatTimestamp(sc.end)} (${sc.duration}s) | ${sc.pacing} | ${tag} ===`);
+        lines.push(`Edit: ${editMap[sc.pacing] || editMap.NORMAL}`);
+        lines.push(`Audio: ${sc.transcript || '(no spoken audio)'}`);
+        lines.push('');
+      });
+      const base = (d.video_name || 'video').replace(/\.[^.]+$/, '');
+      downloadBlob(lines.join('\n'), `${base}_Edit_Plan.txt`, 'text/plain;charset=utf-8');
+      showToast('Exported Edit Plan .TXT', 'success');
+    });
+
   }
 
   // ==================== PAGE 6: SAVED PROFILES ====================
@@ -2046,9 +2388,10 @@
         const card = document.createElement('div');
         card.className = 'bg-[#131823] border border-[#1E2430] hover:border-amber-500/45 rounded-xl overflow-hidden flex flex-col transition';
         const thumbHtml = prof.thumb_path
-          ? `<img src="/api/browse?path=${encodeURIComponent(prof.thumb_path)}&thumbnail=1" alt="${escapeHtml(prof.video_name)}" class="w-full h-36 object-cover bg-[#0B0E14]" />`
+          ? `<button type="button" class="profile-scene-preview scene-preview block w-full" aria-label="Preview ${escapeHtml(prof.video_name)}"><img src="/api/browse?path=${encodeURIComponent(prof.thumb_path)}&thumbnail=1" alt="${escapeHtml(prof.video_name)}" class="w-full h-36 object-cover bg-[#0B0E14]" /></button>`
           : `<div class="w-full h-36 bg-[#0B0E14] flex items-center justify-center text-xs text-slate-500">No preview</div>`;
 
+        card.dataset.profileSearch = `${prof.video_name} ${prof.output_dir || ''}`.toLowerCase();
         card.innerHTML = `
           <div class="relative">
             ${thumbHtml}
@@ -2070,6 +2413,16 @@
             </div>
           </div>
         `;
+
+        const preview = card.querySelector('.profile-scene-preview');
+        if (preview) {
+          preview.addEventListener('click', () => openSceneLightbox([{
+            image_path: prof.thumb_path,
+            video_name: prof.video_name,
+            duration: prof.duration,
+            description: `${prof.total_scenes} scenes • ${prof.avg_shot_sec}s average shot`,
+          }], 0));
+        }
 
         card.querySelector('.btn-open-profile').addEventListener('click', async () => {
           try {
@@ -2100,6 +2453,7 @@
 
         grid.appendChild(card);
       });
+      $('profiles-search-input').dispatchEvent(new Event('input'));
     } catch (err) {
       grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-rose-500/40 rounded-xl p-6 text-sm text-rose-300">${escapeHtml(err.message)}</div>`;
     }
@@ -2107,6 +2461,24 @@
 
   function initProfilesPage() {
     $('btn-refresh-profiles').addEventListener('click', fetchSavedProfiles);
+    $('profiles-search-input').addEventListener('input', (event) => {
+      const query = event.target.value.trim().toLowerCase();
+      const cards = Array.from($('profiles-grid').querySelectorAll('[data-profile-search]'));
+      cards.forEach((card) => {
+        card.classList.toggle('hidden', !card.dataset.profileSearch.includes(query));
+      });
+      let emptyState = $('profiles-grid').querySelector('.profiles-no-match');
+      if (cards.length && cards.every((card) => card.classList.contains('hidden'))) {
+        if (!emptyState) {
+          emptyState = document.createElement('div');
+          emptyState.className = 'profiles-no-match col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400';
+          emptyState.textContent = 'No profiles match your search.';
+          $('profiles-grid').appendChild(emptyState);
+        }
+      } else if (emptyState) {
+        emptyState.remove();
+      }
+    });
   }
 
   // ==================== PAGE 7: IMAGE ARRANGER ====================
@@ -2136,11 +2508,12 @@
     const cleaned = String(raw || '').trim().replace(/^["']|["']$/g, '');
     if (!cleaned || state.arrange.promptPaths.includes(cleaned)) return;
     state.arrange.promptPaths.push(cleaned);
-    renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', (i) => {
-      state.arrange.promptPaths.splice(i, 1);
-      addArrangePrompt('');
-      renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', arguments.callee);
-    });
+    renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', removeArrangePrompt);
+  }
+
+  function removeArrangePrompt(index) {
+    state.arrange.promptPaths.splice(index, 1);
+    renderArrangeChips('arrange-files-bar', 'arrange-files-chips', 'arrange-files-count', state.arrange.promptPaths, 'bg-amber-500/10 border-amber-500/30 text-amber-300', removeArrangePrompt);
   }
 
   function addArrangeImageDir(raw) {
@@ -2151,10 +2524,12 @@
       const parent = cleaned.replace(/[\\/][^\\/]+$/, '');
       if (parent) $('arrange-output-dir').value = `${parent}\\arranged_scenes`;
     }
-    renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', (i) => {
-      state.arrange.imageDirs.splice(i, 1);
-      renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', arguments.callee);
-    });
+    renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', removeArrangeImageDir);
+  }
+
+  function removeArrangeImageDir(index) {
+    state.arrange.imageDirs.splice(index, 1);
+    renderArrangeChips('arrange-imgdirs-bar', 'arrange-imgdirs-chips', 'arrange-imgdirs-count', state.arrange.imageDirs, 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300', removeArrangeImageDir);
   }
 
   function renderArrangeResults() {
@@ -2181,12 +2556,20 @@
       card.className = 'bg-[#131823] border border-[#1E2430] rounded-xl overflow-hidden flex flex-col';
       card.innerHTML = `
         <div class="relative aspect-[9/12] bg-[#0B0E14]">
-          <img src="/api/browse?path=${encodeURIComponent(it.arranged_path)}&thumbnail=1" alt="${escapeHtml(it.arranged_name)}" class="w-full h-full object-cover" loading="lazy" />
+          <button type="button" class="arrange-scene-preview scene-preview absolute inset-0 w-full h-full" aria-label="Preview arranged image ${it.seq}"><img src="/api/browse?path=${encodeURIComponent(it.arranged_path)}&thumbnail=1" alt="${escapeHtml(it.arranged_name)}" class="w-full h-full object-cover" loading="lazy" /></button>
           <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono-num text-amber-400 font-semibold">#${String(it.seq).padStart(3, '0')}</span>
           <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono-num text-cyan-300">#${escapeHtml(it.tag)}</span>
         </div>
         <div class="p-2 text-[10px] font-mono-num text-slate-300 truncate" title="${escapeHtml(it.arranged_name)}">${escapeHtml(it.arranged_name)}</div>
       `;
+      card.querySelector('.arrange-scene-preview').addEventListener('click', () => {
+        openSceneLightbox(items.map((item) => ({
+          arranged_path: item.arranged_path,
+          arranged_name: item.arranged_name,
+          seq: item.seq,
+          description: `Scene #${item.seq} • ${item.tag}`,
+        })), items.indexOf(it));
+      });
       grid.appendChild(card);
     });
   }
@@ -2195,6 +2578,11 @@
     $('arrange-copy-toggle').addEventListener('click', () => {
       state.arrange.copyMode = !state.arrange.copyMode;
       setToggleState($('arrange-copy-toggle'), state.arrange.copyMode);
+    });
+
+    $('arrange-prefix-toggle').addEventListener('click', () => {
+      state.arrange.addPrefix = !state.arrange.addPrefix;
+      setToggleState($('arrange-prefix-toggle'), state.arrange.addPrefix);
     });
 
     $('btn-arr-browse-prompts').addEventListener('click', () => {
@@ -2215,6 +2603,7 @@
         title: 'Choose Scene Images Folder (Click "Use This Folder")',
         kind: 'images',
         allowFolderSelect: true,
+        allowFileSelect: false,
         initialPath: $('arrange-images-dir').value.trim(),
         onSelect: (p, name) => {
           addArrangeImageDir(p);
@@ -2228,6 +2617,7 @@
         title: 'Choose Output Folder (Click "Use This Folder")',
         kind: 'all',
         allowFolderSelect: true,
+        allowFileSelect: false,
         initialPath: $('arrange-output-dir').value.trim(),
         onSelect: (p) => {
           $('arrange-output-dir').value = p;
@@ -2329,6 +2719,7 @@
             output_dir: $('arrange-output-dir').value.trim(),
             sort_mode: $('arrange-sort-mode').value,
             copy_mode: state.arrange.copyMode,
+            add_prefix: state.arrange.addPrefix,
           }),
         });
         state.arrange.result = res;
@@ -2361,8 +2752,374 @@
     });
   }
 
+  // ==================== PAGE 8: INSTAGRAM PARTS ====================
+  function renderInstagramPartsStatus(data) {
+    state.parts.status = data.status || 'IDLE';
+    state.parts.progress = Number(data.progress) || 0;
+    state.parts.result = data.result || null;
+    state.parts.error = data.error || null;
+
+    const statusLabels = {
+      IDLE: 'Ready to split',
+      RUNNING: data.stage || 'Splitting video…',
+      STOPPING: data.stage || 'Stopping FFmpeg…',
+      STOPPED: data.stage || 'Stopped by user',
+      COMPLETED: data.stage || 'Parts created',
+      ERROR: data.stage || 'Splitting failed',
+    };
+    $('parts-status-label').textContent = statusLabels[state.parts.status] || state.parts.status;
+    $('parts-status-detail').textContent = state.parts.error || (data.result
+      ? `${formatDuration(data.result.range_start_sec)}–${formatDuration(data.result.range_end_sec)} selected • ${data.result.output_dir}`
+      : 'Choose a source video and set the desired clip length.');
+    $('parts-progress-label').textContent = `${Math.round(state.parts.progress)}%`;
+    $('parts-progress-bar').style.width = `${Math.max(0, Math.min(100, state.parts.progress))}%`;
+    $('parts-progress-bar').classList.toggle('bg-rose-500', state.parts.status === 'ERROR');
+    const isBusy = state.parts.status === 'RUNNING' || state.parts.status === 'STOPPING';
+    $('btn-run-parts').disabled = isBusy;
+    $('btn-run-parts').textContent = isBusy ? 'Splitting…' : 'Split Video';
+    $('btn-stop-parts').disabled = state.parts.status !== 'RUNNING';
+    $('btn-stop-parts').textContent = state.parts.status === 'STOPPING' ? 'Stopping…' : 'Stop';
+    $('btn-parts-open-folder').disabled = !data.result?.output_dir;
+
+    if (!data.result) {
+      $('parts-results-summary').textContent = state.parts.error || (isBusy
+        ? 'FFmpeg is processing the current clip.'
+        : state.parts.status === 'STOPPED' ? 'Stopped. No complete clips were produced.' : 'No parts generated yet.');
+      if (state.parts.status === 'ERROR') {
+        $('parts-results').innerHTML = `<div class="bg-[#131823] border border-rose-500/40 rounded-xl p-5 text-sm text-rose-300">${escapeHtml(state.parts.error)}</div>`;
+      }
+      return;
+    }
+
+    const stoppedNote = state.parts.status === 'STOPPED' ? ' • stopped; completed clips retained' : '';
+    $('parts-results-summary').textContent = `${data.result.part_count} clips • selected ${formatDuration(data.result.selected_duration_sec)} (${formatDuration(data.result.range_start_sec)}–${formatDuration(data.result.range_end_sec)})${stoppedNote} • ${data.result.output_dir}`;
+    $('parts-results').innerHTML = (data.result.parts || []).map((part) => `
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[#131823] border border-[#1E2430] rounded-xl px-4 py-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-9 h-9 shrink-0 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center font-mono-num text-xs font-semibold text-amber-300">${String(part.index).padStart(2, '0')}</span>
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-slate-200 truncate" title="${escapeHtml(part.filename)}">${escapeHtml(part.filename)}</div>
+            <div class="text-[11px] text-slate-500 font-mono-num">${formatDuration(part.start_sec)} start • ${formatDuration(part.duration_sec)} duration</div>
+          </div>
+        </div>
+        <div class="text-[11px] text-emerald-300">MP4 ready</div>
+      </div>
+    `).join('');
+  }
+
+  async function watchInstagramPartsJob() {
+    if (state.parts.polling) return;
+    state.parts.polling = true;
+    try {
+      while (state.parts.status === 'RUNNING' || state.parts.status === 'STOPPING') {
+        const data = await apiJson('/api/instagram-parts/status');
+        renderInstagramPartsStatus(data);
+        if (state.parts.status !== 'RUNNING') break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    } catch (err) {
+      renderInstagramPartsStatus({ status: 'ERROR', error: err.message, progress: state.parts.progress });
+      showToast(err.message, 'error');
+    } finally {
+      state.parts.polling = false;
+    }
+  }
+
+  async function refreshInstagramPartsStatus() {
+    try {
+      const data = await apiJson('/api/instagram-parts/status');
+      renderInstagramPartsStatus(data);
+      if (state.parts.status === 'RUNNING') watchInstagramPartsJob();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function initInstagramPartsPage() {
+    $('btn-parts-browse-video').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose a Video to Split',
+        kind: 'video',
+        initialPath: $('parts-video-path').value.trim(),
+        onSelect: (path) => { $('parts-video-path').value = path; },
+      });
+    });
+
+    $('btn-parts-browse-output').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose Output Parent Folder',
+        kind: 'all',
+        allowFolderSelect: true,
+        allowFileSelect: false,
+        initialPath: $('parts-output-dir').value.trim(),
+        onSelect: (path) => { $('parts-output-dir').value = path; },
+      });
+    });
+
+    $('btn-run-parts').addEventListener('click', async () => {
+      const videoPath = $('parts-video-path').value.trim();
+      const partDuration = Number($('parts-duration').value);
+      const startRaw = $('parts-start').value.trim();
+      const endRaw = $('parts-end').value.trim();
+      const startSec = startRaw ? parseClipTimeInput(startRaw) : 0;
+      const endSec = endRaw ? parseClipTimeInput(endRaw) : null;
+      if (!videoPath) {
+        showToast('Choose a source video first.', 'amber');
+        return;
+      }
+      if (!Number.isFinite(partDuration) || partDuration < 5 || partDuration > 3600) {
+        showToast('Part length must be between 5 and 3600 seconds.', 'amber');
+        return;
+      }
+      if (startSec === null || (endRaw && endSec === null)) {
+        showToast('Enter start/finish as seconds, MM:SS, or HH:MM:SS.', 'amber');
+        return;
+      }
+      if (endSec !== null && endSec <= startSec) {
+        showToast('Finish time must be after start time.', 'amber');
+        return;
+      }
+
+      state.parts.status = 'RUNNING';
+      state.parts.progress = 0;
+      state.parts.result = null;
+      state.parts.error = null;
+      renderInstagramPartsStatus({ status: 'RUNNING', stage: 'Starting FFmpeg…', progress: 0 });
+      try {
+        await apiJson('/api/instagram-parts/run', {
+          method: 'POST',
+          body: JSON.stringify({
+            video_path: videoPath,
+            output_dir: $('parts-output-dir').value.trim(),
+            part_duration_sec: partDuration,
+            start_sec: startSec,
+            end_sec: endSec,
+          }),
+        });
+        await watchInstagramPartsJob();
+        if (state.parts.status === 'COMPLETED') {
+          showToast(`Created ${state.parts.result.part_count} Instagram parts.`, 'success');
+        } else if (state.parts.status === 'STOPPED') {
+          showToast(`Stopped. Kept ${state.parts.result?.part_count || 0} completed part(s).`, 'amber');
+        } else if (state.parts.status === 'ERROR') {
+          showToast(state.parts.error || 'Video splitting failed.', 'error');
+        }
+      } catch (err) {
+        renderInstagramPartsStatus({ status: 'ERROR', error: err.message, progress: 0 });
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('btn-stop-parts').addEventListener('click', async () => {
+      if (state.parts.status !== 'RUNNING') return;
+      state.parts.status = 'STOPPING';
+      renderInstagramPartsStatus({ status: 'STOPPING', stage: 'Stopping FFmpeg…', progress: state.parts.progress });
+      try {
+        await apiJson('/api/instagram-parts/stop', { method: 'POST' });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('btn-parts-open-folder').addEventListener('click', async () => {
+      const outputDir = state.parts.result?.output_dir;
+      if (!outputDir) return;
+      try {
+        await apiJson('/api/open-folder', {
+          method: 'POST',
+          body: JSON.stringify({ path: outputDir }),
+        });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
+  // ==================== PAGE 9: AUDIO STITCHER ====================
+  function renderAudioStitchList() {
+    const list = $('audio-stitch-list');
+    const files = state.audioStitch.files;
+    $('btn-audio-stitch-run').disabled = state.audioStitch.running || files.length < 2;
+    if (!files.length) {
+      list.innerHTML = '<div class="rounded-lg border border-dashed border-[#283142] p-5 text-center text-xs text-slate-500">Drop audio files here or add them above.</div>';
+      return;
+    }
+
+    list.innerHTML = files.map((file, index) => `
+      <div class="flex flex-wrap items-center gap-2 rounded-lg bg-[#0B0E14] border border-[#1E2430] px-3 py-2.5">
+        <span class="w-7 h-7 shrink-0 rounded-md bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center font-mono-num text-[11px] text-cyan-300">${String(index + 1).padStart(2, '0')}</span>
+        <div class="flex-1 min-w-[140px]">
+          <div class="text-xs text-slate-200 truncate" title="${escapeHtml(file.path)}">${escapeHtml(file.name)}</div>
+          <div class="text-[10px] text-slate-500 font-mono-num truncate" title="${escapeHtml(file.path)}">${escapeHtml(file.path)}</div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" data-audio-move="up" data-audio-index="${index}" ${index === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(file.name)} up" class="w-7 h-7 rounded bg-[#131823] border border-[#283142] text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed">↑</button>
+          <button type="button" data-audio-move="down" data-audio-index="${index}" ${index === files.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(file.name)} down" class="w-7 h-7 rounded bg-[#131823] border border-[#283142] text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed">↓</button>
+          <button type="button" data-audio-remove="${index}" aria-label="Remove ${escapeHtml(file.name)}" class="w-7 h-7 rounded bg-[#131823] border border-[#283142] text-slate-400 hover:text-rose-300 hover:border-rose-500/40 cursor-pointer">×</button>
+        </div>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('[data-audio-move]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const index = Number(button.dataset.audioIndex);
+        const destination = button.dataset.audioMove === 'up' ? index - 1 : index + 1;
+        if (destination < 0 || destination >= state.audioStitch.files.length) return;
+        [state.audioStitch.files[index], state.audioStitch.files[destination]] = [
+          state.audioStitch.files[destination], state.audioStitch.files[index],
+        ];
+        state.audioStitch.result = null;
+        $('audio-stitch-result').textContent = 'Order changed — stitch again to update the output.';
+        $('btn-audio-stitch-open-folder').disabled = true;
+        renderAudioStitchList();
+      });
+    });
+    list.querySelectorAll('[data-audio-remove]').forEach((button) => {
+      button.addEventListener('click', () => {
+        state.audioStitch.files.splice(Number(button.dataset.audioRemove), 1);
+        state.audioStitch.result = null;
+        $('audio-stitch-result').textContent = 'Audio track removed.';
+        $('btn-audio-stitch-open-folder').disabled = true;
+        renderAudioStitchList();
+      });
+    });
+  }
+
+  function addAudioStitchPath(path, displayName = '') {
+    const cleaned = String(path || '').trim().replace(/^['"]|['"]$/g, '');
+    if (!cleaned) return false;
+    const exists = state.audioStitch.files.some((file) => file.path.toLowerCase() === cleaned.toLowerCase());
+    if (exists) return false;
+    const name = displayName || cleaned.split(/[\\/]/).filter(Boolean).pop() || cleaned;
+    state.audioStitch.files.push({ path: cleaned, name });
+    state.audioStitch.result = null;
+    $('audio-stitch-status').textContent = `${state.audioStitch.files.length} audio file(s) selected — arrange the order, then stitch.`;
+    $('audio-stitch-result').textContent = 'Ready to stitch.';
+    $('btn-audio-stitch-open-folder').disabled = true;
+    renderAudioStitchList();
+    return true;
+  }
+
+  async function uploadAudioStitchFiles(files) {
+    const selected = Array.from(files || []);
+    if (!selected.length) return;
+    const formData = new FormData();
+    selected.forEach((file) => formData.append('files', file));
+    try {
+      const response = await fetch('/api/audio-stitch/upload', { method: 'POST', body: formData });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.detail || 'Audio upload failed.');
+      (data.files || []).forEach((file) => addAudioStitchPath(file.path, file.filename));
+      showToast(`Added ${data.files.length} audio file(s).`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function initAudioStitchPage() {
+    $('btn-audio-stitch-browse').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose an Audio File',
+        kind: 'audio',
+        initialPath: $('audio-stitch-path').value.trim(),
+        onSelect: (path, name) => {
+          addAudioStitchPath(path, name);
+          $('audio-stitch-path').value = '';
+        },
+      });
+    });
+    $('btn-audio-stitch-add').addEventListener('click', () => {
+      const input = $('audio-stitch-path');
+      if (addAudioStitchPath(input.value)) input.value = '';
+    });
+    $('audio-stitch-path').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        $('btn-audio-stitch-add').click();
+      }
+    });
+    $('audio-stitch-file-input').addEventListener('change', async (event) => {
+      await uploadAudioStitchFiles(event.target.files);
+      event.target.value = '';
+    });
+
+    const dropzone = $('audio-stitch-dropzone');
+    dropzone.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      dropzone.classList.add('border-cyan-500/60');
+    });
+    dropzone.addEventListener('dragleave', (event) => {
+      if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove('border-cyan-500/60');
+    });
+    dropzone.addEventListener('drop', async (event) => {
+      event.preventDefault();
+      dropzone.classList.remove('border-cyan-500/60');
+      await uploadAudioStitchFiles(event.dataTransfer?.files);
+    });
+
+    $('btn-audio-stitch-browse-output').addEventListener('click', () => {
+      window._openStudioBrowser({
+        title: 'Choose the Output Folder',
+        kind: 'all',
+        allowFolderSelect: true,
+        allowFileSelect: false,
+        initialPath: $('audio-stitch-output-dir').value.trim(),
+        onSelect: (path) => { $('audio-stitch-output-dir').value = path; },
+      });
+    });
+
+    $('btn-audio-stitch-run').addEventListener('click', async () => {
+      if (state.audioStitch.files.length < 2) {
+        showToast('Add at least two audio files.', 'amber');
+        return;
+      }
+      state.audioStitch.running = true;
+      $('audio-stitch-status').textContent = 'Stitching tracks in the listed order…';
+      $('btn-audio-stitch-run').textContent = 'Stitching…';
+      renderAudioStitchList();
+      try {
+        const result = await apiJson('/api/audio-stitch/run', {
+          method: 'POST',
+          body: JSON.stringify({
+            audio_paths: state.audioStitch.files.map((file) => file.path),
+            output_dir: $('audio-stitch-output-dir').value.trim(),
+            output_name: $('audio-stitch-output-name').value.trim(),
+          }),
+        });
+        state.audioStitch.result = result;
+        $('audio-stitch-status').textContent = `Combined ${result.input_count} tracks successfully.`;
+        $('audio-stitch-result').textContent = `Created: ${result.output_path}`;
+        $('btn-audio-stitch-open-folder').disabled = false;
+        showToast(`Created ${result.filename}.`, 'success');
+      } catch (err) {
+        $('audio-stitch-status').textContent = err.message;
+        showToast(err.message, 'error');
+      } finally {
+        state.audioStitch.running = false;
+        $('btn-audio-stitch-run').textContent = 'Stitch Audio';
+        renderAudioStitchList();
+      }
+    });
+
+    $('btn-audio-stitch-open-folder').addEventListener('click', async () => {
+      const outputDir = state.audioStitch.result?.output_dir;
+      if (!outputDir) return;
+      try {
+        await apiJson('/api/open-folder', {
+          method: 'POST',
+          body: JSON.stringify({ path: outputDir }),
+        });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+    renderAudioStitchList();
+  }
+
   // ==================== BOOT ====================
   document.addEventListener('DOMContentLoaded', () => {
+    initStudioBrowser();
+    initSceneLightbox();
     initWhisperPage();
     initRenderPage();
     initQueuePage();
@@ -2370,6 +3127,8 @@
     initAnalyzePage();
     initProfilesPage();
     initArrangePage();
+    initInstagramPartsPage();
+    initAudioStitchPage();
     initRouter();
     initTelemetryWebSocket();
     fetchRenderStatus();

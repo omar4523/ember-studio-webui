@@ -1,12 +1,12 @@
-# Ember Studio — 4-Page Dark Studio WebUI (V2)
+# Ember Studio — Dark Studio WebUI (V2)
 
-**Ember Studio** is a local, GPU-accelerated video rendering & audio-to-scene alignment studio built for Windows + NVIDIA NVENC GPUs (tuned for 6 GB VRAM laptops such as GTX 1660 Ti Max-Q / Ryzen 7 4800H). It upgrades single-script rendering into a clean, **4-page dark studio web application** powered by **FastAPI**, **WebSockets**, **faster-whisper**, and **FFmpeg (`h264_nvenc`)**.
+**Ember Studio** is a local, GPU-accelerated video rendering & audio-to-scene alignment studio built for Windows + NVIDIA NVENC GPUs (tuned for 6 GB VRAM laptops such as GTX 1660 Ti Max-Q / Ryzen 7 4800H). It upgrades single-script rendering into a clean, multi-page dark studio web application powered by **FastAPI**, **WebSockets**, **faster-whisper**, and **FFmpeg**.
 
 ---
 
 ## How It Works
 
-Ember Studio splits long-form narrated panel/scene video production into three dedicated views:
+Ember Studio splits long-form narrated panel/scene video production into dedicated views:
 
 ### 1. Whisper Audio-to-Scene Matcher (`/whisper`)
 ![Whisper Audio-to-Scene Matcher](docs/images/page1_whisper.png)
@@ -55,6 +55,30 @@ Ember Studio splits long-form narrated panel/scene video production into three d
 
 ---
 
+### Instagram Video Parts (`/parts`)
+
+- Choose a start and finish time (seconds, `MM:SS`, or `HH:MM:SS`) and split only that range into numbered MP4 clips; blank finish uses the video end. Part length defaults to 90 seconds.
+- Re-encodes with FFmpeg H.264/AAC for accurate clip boundaries while preserving the original framing; source files are never modified.
+- Shows job progress and generated clip details, can stop an active encode (keeping already completed clips), creates a fresh output folder to avoid overwriting existing files, and can open that folder in Windows Explorer.
+
+---
+
+### Audio Stitcher (`/audio`)
+
+- Add or upload multiple audio files, reorder the tracks, and join them sequentially into one MP3.
+- Supports MP3, WAV, M4A, AAC, OGG, FLAC, WMA, and AIFF inputs; FFmpeg converts the combined output to 44.1 kHz stereo MP3.
+- Refuses to overwrite an existing output file and can open the output folder in Windows Explorer.
+
+---
+
+### Shared Browsing & Scene Preview
+
+- The same in-app file browser is available for source files and folders throughout Whisper Sync, Render Monitor, Auto Queue, Scene Checker, Video Analyzer, Image Arranger, Instagram Parts, and Audio Stitcher. Filter the current folder by name and use **Up** to navigate to a parent directory.
+- Click image previews in Whisper Sync, the Analyzer scene grid, Checker results, Saved Profiles, and arranged-image results to inspect them in a larger lightbox. Use the left/right arrow keys to move through multi-image grids and **Escape** to close the preview.
+- The sidebar and page layouts adapt to smaller screens, with horizontally scrollable navigation and visible keyboard focus states.
+
+---
+
 ## Project Structure
 
 ```text
@@ -63,11 +87,13 @@ ember_studio/
 ├── whisper_matcher.py         # faster-whisper word alignment + 6GB VRAM cleanup
 ├── render_engine.py           # 5-worker NVENC renderer, nvidia-smi/psutil telemetry, auto-fallback
 ├── queue_manager.py           # Persistent render_queue.json + background auto-chaining worker
+├── instagram_parts.py         # Numbered H.264/AAC video clip splitting
+├── audio_stitcher.py          # Ordered audio concatenation to MP3
 ├── launch_ember_studio.bat    # One-click Windows launcher
 ├── requirements.txt           # Python dependencies
 ├── docs/images/               # UI screenshots
 └── static/
-    ├── index.html             # 3-page SPA shell (Tailwind CSS CDN + Chart.js CDN)
+    ├── index.html             # Multi-page SPA shell (Tailwind CSS CDN + Chart.js CDN)
     ├── styles.css             # Obsidian (#0B0E14) & Ember Amber (#F59E0B) studio theme
     └── app.js                 # Client-side routing, waveform, WebSocket telemetry, drag-drop queue
 ```
@@ -105,4 +131,8 @@ Or double-click `launch_ember_studio.bat` and open **http://127.0.0.1:8000** in 
 | `/api/queue/add` | `POST` | Add a new project to `render_queue.json` |
 | `/api/queue/reorder` | `POST` | Persist drag-and-drop queue order |
 | `/api/queue/toggle-auto` | `POST` | Toggle `auto_start_next` |
+| `/api/instagram-parts/run` | `POST` | Start splitting a video into numbered MP4 parts |
+| `/api/instagram-parts/status` | `GET` | Read current split progress and generated clip paths |
+| `/api/audio-stitch/upload` | `POST` | Upload one or more local audio files for stitching |
+| `/api/audio-stitch/run` | `POST` | Join audio files sequentially into one MP3 |
 | `/api/open-folder` | `POST` | Open output directory in Windows Explorer |
