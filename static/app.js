@@ -47,6 +47,8 @@
       syncAudio: true,
       result: null,
       lightboxIdx: -1,
+      pageIndex: 0,
+      pageSize: 48,
     },
     arrange: {
       promptPaths: [],
@@ -74,6 +76,7 @@
   let telemetryWs = null;
   let wsReconnectTimer = null;
   let queuePollTimer = null;
+  let overviewPollTimer = null;
   let lightboxItems = [];
   let lightboxIndex = -1;
 
@@ -323,14 +326,14 @@
   // ==================== ROUTING ====================
   function resolveRouteFromLocation() {
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(hash)) return hash;
+    if (['overview', 'whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(hash)) return hash;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(path)) return path;
-    return 'whisper';
+    if (['overview', 'whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(path)) return path;
+    return 'overview';
   }
 
   function navigateTo(route) {
-    if (!['whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(route)) route = 'whisper';
+    if (!['overview', 'whisper', 'render', 'queue', 'checker', 'analyze', 'profiles', 'arrange', 'parts', 'audio'].includes(route)) route = 'overview';
     state.route = route;
     if (window.location.hash !== `#/${route}`) {
       window.location.hash = `#/${route}`;
@@ -344,7 +347,23 @@
       el.classList.toggle('active', el.dataset.route === route);
     });
 
-    if (route === 'whisper') {
+    const routeTitles = {
+      overview: 'Production Overview',
+      whisper: 'Whisper Sync',
+      render: 'Render Monitor',
+      queue: 'Project Queue',
+      checker: 'Scene Checker',
+      analyze: 'Video Analyzer',
+      profiles: 'Saved Profiles',
+      arrange: 'Image Arranger',
+      parts: 'Video Parts',
+      audio: 'Audio Stitcher',
+    };
+    $('topbar-page-title').textContent = routeTitles[route] || 'Workspace';
+
+    if (route === 'overview') {
+      fetchOverview();
+    } else if (route === 'whisper') {
       drawWaveform();
     } else if (route === 'render') {
       initRenderCharts();
@@ -366,7 +385,75 @@
         navigateTo(link.dataset.route);
       });
     });
+    document.querySelectorAll('[data-open-route]').forEach((button) => {
+      button.addEventListener('click', () => navigateTo(button.dataset.openRoute));
+    });
+    $('btn-topbar-new-sync').addEventListener('click', () => navigateTo('whisper'));
+    $('btn-overview-new-project').addEventListener('click', () => navigateTo('whisper'));
+    $('btn-overview-open-queue').addEventListener('click', () => navigateTo('queue'));
+    $('btn-overview-see-queue').addEventListener('click', () => navigateTo('queue'));
+    $('btn-overview-refresh').addEventListener('click', fetchOverview);
     navigateTo(resolveRouteFromLocation());
+    overviewPollTimer = setInterval(() => {
+      if (state.route === 'overview') fetchOverview();
+    }, 10000);
+  }
+
+  async function fetchOverview() {
+    const recent = $('overview-recent-jobs');
+    const results = await Promise.allSettled([
+      apiJson('/api/queue/list'),
+      apiJson('/api/render/status'),
+      apiJson('/api/analyze/profiles'),
+    ]);
+
+    if (results[0].status === 'fulfilled') {
+      const items = results[0].value.items || [];
+      const pending = items.filter((item) => item.status === 'QUEUED').length;
+      const active = items.find((item) => ['RENDERING', 'WHISPER', 'STITCHING'].includes(String(item.status).toUpperCase()));
+      $('overview-queue-count').textContent = `${pending} ${pending === 1 ? 'project' : 'projects'}`;
+      $('overview-queue-detail').textContent = active
+        ? `${active.project_name} is processing`
+        : pending ? 'Waiting for its place in line' : 'No projects waiting';
+      recent.innerHTML = items.length
+        ? items.slice().reverse().slice(0, 4).map((item) => {
+            const status = String(item.status || 'QUEUED').toUpperCase();
+            const taskDetail = item.stage === 'WHISPER'
+              ? 'Aligning narration and scenes'
+              : item.total_scenes ? `${item.total_scenes} scenes · ${item.run_whisper ? 'Whisper + render' : 'Render only'}` : (item.run_whisper ? 'Whisper sync + NVENC render' : 'NVENC render');
+            return `<div class="overview-job-row"><div><div class="overview-job-name">${escapeHtml(item.project_name || 'Untitled project')}</div><div class="overview-job-meta">${escapeHtml(taskDetail)}</div></div><span class="overview-job-status" data-status="${escapeHtml(status)}">${escapeHtml(status)}</span></div>`;
+          }).join('')
+        : '<div class="overview-empty">No project tasks yet. Start with a Whisper sync or add a project to the queue.</div>';
+    } else {
+      $('overview-queue-detail').textContent = 'Queue status unavailable';
+      recent.innerHTML = '<div class="overview-empty">Could not load queue status. Refresh to try again.</div>';
+    }
+
+    if (results[1].status === 'fulfilled') {
+      const render = results[1].value;
+      const renderStatus = String(render.status || 'IDLE').toUpperCase();
+      const busy = ['RENDERING', 'WHISPER', 'STITCHING'].includes(renderStatus);
+      $('overview-active-job').textContent = busy ? (render.project_name || 'Project in progress') : 'No active job';
+      $('overview-active-detail').textContent = busy
+        ? `${renderStatus === 'WHISPER' ? 'Syncing narration' : `${render.active_workers || 0}/${render.max_workers || 5} workers`} · ${Number(render.seg_per_min || 0).toFixed(1)} scenes/min`
+        : 'Ready when you are';
+      $('overview-engine-status').textContent = busy ? 'Working' : renderStatus === 'ERROR' ? 'Needs attention' : 'Ready';
+      $('overview-engine-detail').textContent = render.gpu_util != null
+        ? `GPU ${Math.round(Number(render.gpu_util) || 0)}% · RAM ${Number(render.ram_used_gb || 0).toFixed(1)} GB`
+        : 'Local NVENC pipeline';
+    } else {
+      $('overview-active-job').textContent = 'Status unavailable';
+      $('overview-active-detail').textContent = 'Could not reach render engine';
+      $('overview-engine-status').textContent = 'Offline';
+      $('overview-engine-detail').textContent = 'Check the local server connection';
+    }
+
+    if (results[2].status === 'fulfilled') {
+      const profiles = results[2].value.profiles || [];
+      $('overview-profile-count').textContent = `${profiles.length} ${profiles.length === 1 ? 'profile' : 'profiles'}`;
+    } else {
+      $('overview-profile-count').textContent = 'Unavailable';
+    }
   }
 
   // ==================== PAGE 1: WHISPER SYNC ====================
@@ -1370,6 +1457,15 @@
     if (!container) return;
 
     const items = state.queue.items;
+    const statusCounts = items.reduce((counts, item) => {
+      const status = String(item.status || 'QUEUED').toUpperCase();
+      counts[status] = (counts[status] || 0) + 1;
+      return counts;
+    }, {});
+    $('queue-total-count').textContent = String(items.length);
+    $('queue-pending-count').textContent = String(statusCounts.QUEUED || 0);
+    $('queue-completed-count').textContent = String(statusCounts.COMPLETED || 0);
+    $('queue-error-count').textContent = String(statusCounts.ERROR || 0);
     if (!items.length) {
       container.innerHTML = `
         <div class="studio-card p-10 text-center text-sm text-slate-400">
@@ -1423,7 +1519,7 @@
         cardCls += ' error-job';
         badgeHtml = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/35">ERROR</span>`;
         rightHtml = `
-          <button data-remove-id="${escapeHtml(item.id)}" class="btn-remove-q px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-xs text-rose-300 cursor-pointer">Remove</button>`;
+          <div class="queue-error-actions"><button data-retry-id="${escapeHtml(item.id)}" class="queue-retry-button btn-retry-q">Retry job</button><button data-remove-id="${escapeHtml(item.id)}" class="btn-remove-q px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-xs text-rose-300 cursor-pointer">Remove</button></div>`;
       } else {
         badgeHtml = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">QUEUED</span>`;
         rightHtml = `
@@ -1443,6 +1539,10 @@
       const errorLine = isError && item.error
         ? `<div class="text-xs text-rose-400 font-mono-num">${escapeHtml(item.error)}</div>`
         : '';
+      const createdAt = item.created_at ? new Date(item.created_at) : null;
+      const createdLabel = createdAt && !Number.isNaN(createdAt.getTime())
+        ? createdAt.toLocaleString()
+        : 'Not available';
 
       return `
         <div class="${cardCls}" data-job-id="${escapeHtml(item.id)}" ${draggableAttr}>
@@ -1461,6 +1561,19 @@
             ${item.match_accuracy ? `<span class="text-cyan-400 font-mono-num">${Math.round(item.match_accuracy * 100)}% match</span>` : ''}
             <span class="truncate max-w-[420px] text-slate-500 font-mono-num">${escapeHtml(item.output_dir || '')}</span>
           </div>
+          <details>
+            <summary>Task details &amp; source files</summary>
+            <div class="queue-detail-grid">
+              <div class="queue-detail-item"><span class="queue-detail-label">Audio source</span><span class="queue-detail-value">${escapeHtml(item.audio_path || 'Not set')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Scene images</span><span class="queue-detail-value">${escapeHtml(item.images_dir || 'Not set')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Prompts / script</span><span class="queue-detail-value">${escapeHtml(item.prompt_path || 'Not provided')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Timeline</span><span class="queue-detail-value">${escapeHtml(item.timeline_path || 'Created during Whisper Sync')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Output folder</span><span class="queue-detail-value">${escapeHtml(item.output_dir || 'Not set')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Processing</span><span class="queue-detail-value">${escapeHtml(item.run_whisper ? `Whisper ${item.model_size || 'small'} + NVENC render` : 'Existing timeline + NVENC render')}</span></div>
+              <div class="queue-detail-item"><span class="queue-detail-label">Added</span><span class="queue-detail-value">${escapeHtml(createdLabel)}</span></div>
+              ${item.output_file ? `<div class="queue-detail-item"><span class="queue-detail-label">Rendered file</span><span class="queue-detail-value">${escapeHtml(item.output_file)}</span></div>` : ''}
+            </div>
+          </details>
         </div>
       `;
     }).join('');
@@ -1490,6 +1603,23 @@
           fetchQueueList();
           showToast('Removed from queue', 'info');
         } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+
+    container.querySelectorAll('.btn-retry-q').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await apiJson('/api/queue/retry', {
+            method: 'POST',
+            body: JSON.stringify({ id: btn.dataset.retryId }),
+          });
+          await fetchQueueList();
+          showToast('Project returned to the queue', 'success');
+        } catch (err) {
+          btn.disabled = false;
           showToast(err.message, 'error');
         }
       });
@@ -2037,8 +2167,10 @@
     if (!data || !Array.isArray(data.scenes)) return;
 
     $('an-kpi-total').textContent = String(data.total_scenes ?? 0);
+    $('an-kpi-duration').textContent = formatDuration(data.duration ?? 0);
     $('an-kpi-avg').textContent = `${data.avg_shot_sec ?? 0}s`;
     $('an-kpi-fight').textContent = String(data.fight_scenes ?? 0);
+    $('an-kpi-normal').textContent = String(data.normal_scenes ?? 0);
     $('an-kpi-calm').textContent = String(data.calm_scenes ?? 0);
     $('an-meta-sub').textContent = `${data.video_name} • ${data.width}x${data.height} @ ${data.fps}fps • Median ${data.median_shot_sec}s • Grid: scene_grid_all.jpg`;
     $('btn-an-open-dir').disabled = !data.output_dir;
@@ -2046,6 +2178,7 @@
     $('btn-an-export-edit').disabled = !data.scenes.length;
     $('btn-an-export-txt').disabled = !data.scenes.length;
     $('btn-an-export-json').disabled = !data.scenes.length;
+    $('btn-an-export-csv').disabled = !data.scenes.length;
 
     renderAnalyzePacingChart(data.cuts_per_min || []);
 
@@ -2061,11 +2194,26 @@
     });
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-400">No scenes match this filter / search.</div>`;
+      $('analyze-scene-range').textContent = 'Showing 0 scenes';
+      $('analyze-scene-page').textContent = 'Page 0 of 0';
+      $('btn-an-scenes-prev').disabled = true;
+      $('btn-an-scenes-next').disabled = true;
+      $('analyze-scene-pagination').classList.add('hidden');
       return;
     }
 
+    const pageCount = Math.ceil(filtered.length / state.analyze.pageSize);
+    state.analyze.pageIndex = Math.max(0, Math.min(state.analyze.pageIndex, pageCount - 1));
+    const startIndex = state.analyze.pageIndex * state.analyze.pageSize;
+    const visibleScenes = filtered.slice(startIndex, startIndex + state.analyze.pageSize);
+    $('analyze-scene-pagination').classList.remove('hidden');
+    $('analyze-scene-range').textContent = `Showing ${startIndex + 1}–${Math.min(startIndex + state.analyze.pageSize, filtered.length)} of ${filtered.length} scenes`;
+    $('analyze-scene-page').textContent = `Page ${state.analyze.pageIndex + 1} of ${pageCount}`;
+    $('btn-an-scenes-prev').disabled = state.analyze.pageIndex === 0;
+    $('btn-an-scenes-next').disabled = state.analyze.pageIndex >= pageCount - 1;
+
     grid.innerHTML = '';
-    filtered.forEach((sc) => {
+    visibleScenes.forEach((sc) => {
       const isFight = sc.pacing === 'FIGHT';
       const isCalm = sc.pacing === 'CALM';
       const borderCls = isFight ? 'border-amber-500/45' : isCalm ? 'border-emerald-500/40' : 'border-[#1E2430]';
@@ -2108,6 +2256,7 @@
     document.querySelectorAll('.an-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.analyze.filter = btn.dataset.anFilter;
+        state.analyze.pageIndex = 0;
         document.querySelectorAll('.an-filter-btn').forEach((b) => {
           const active = b.dataset.anFilter === state.analyze.filter;
           b.className = active
@@ -2116,6 +2265,24 @@
         });
         renderAnalyzeResults();
       });
+    });
+
+    $('btn-an-scenes-prev').addEventListener('click', () => {
+      if (state.analyze.pageIndex === 0) return;
+      state.analyze.pageIndex -= 1;
+      renderAnalyzeResults();
+    });
+
+    $('btn-an-scenes-next').addEventListener('click', () => {
+      if (!state.analyze.result) return;
+      state.analyze.pageIndex += 1;
+      renderAnalyzeResults();
+    });
+
+    $('analyze-scene-page-size').addEventListener('change', (event) => {
+      state.analyze.pageSize = Number(event.target.value);
+      state.analyze.pageIndex = 0;
+      renderAnalyzeResults();
     });
 
     let analyzePollTimer = null;
@@ -2146,6 +2313,7 @@
           clearInterval(analyzePollTimer);
           analyzePollTimer = null;
           setAnalyzeRunningUI(false, true);
+          state.analyze.pageIndex = 0;
           state.analyze.result = st.result;
           renderAnalyzeResults();
           showToast(`Analyzed ${st.result.total_scenes} scenes (${st.result.fight_scenes} FIGHT, ${st.result.calm_scenes} CALM)`, 'success');
@@ -2172,18 +2340,33 @@
       }
       state.analyze.result = null;
       state.analyze.filter = 'all';
+      state.analyze.search = '';
+      state.analyze.pageIndex = 0;
+      $('analyze-search-input').value = '';
       $('analyze-video-path').value = '';
       $('analyze-start').value = '00:00';
       $('analyze-end').value = '';
       setAnalyzeRunningUI(false, false);
       $('an-kpi-total').textContent = '--';
+      $('an-kpi-duration').textContent = '--';
       $('an-kpi-avg').textContent = '--';
       $('an-kpi-fight').textContent = '--';
+      $('an-kpi-normal').textContent = '--';
       $('an-kpi-calm').textContent = '--';
       $('an-meta-sub').textContent = 'Analyze a video to see pacing curve & scene grid';
       $('btn-an-open-dir').disabled = true;
+      $('btn-an-reclassify').disabled = true;
+      $('btn-an-export-edit').disabled = true;
       $('btn-an-export-txt').disabled = true;
       $('btn-an-export-json').disabled = true;
+      $('btn-an-export-csv').disabled = true;
+      document.querySelectorAll('.an-filter-btn').forEach((btn) => {
+        const active = btn.dataset.anFilter === 'all';
+        btn.className = active
+          ? 'an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/40 cursor-pointer'
+          : 'an-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[#0B0E14] text-slate-400 border border-[#1E2430] hover:text-white cursor-pointer';
+      });
+      $('analyze-scene-pagination').classList.add('hidden');
       if (pacingChart) {
         pacingChart.data.labels = [];
         pacingChart.data.datasets[0].data = [];
@@ -2216,6 +2399,7 @@
           method: 'POST',
           body: JSON.stringify({ path: p }),
         });
+        state.analyze.pageIndex = 0;
         state.analyze.result = res;
         renderAnalyzeResults();
         showToast(`Loaded saved analysis: ${res.total_scenes} scenes`, 'success');
@@ -2240,6 +2424,7 @@
         return;
       }
       setAnalyzeRunningUI(true);
+      state.analyze.pageIndex = 0;
       $('analyze-progress-stage').textContent = 'Starting video analysis...';
       $('analyze-progress-pct').textContent = '1%';
       $('analyze-progress-bar').style.width = '1%';
@@ -2318,8 +2503,30 @@
       showToast('Exported analysis .JSON', 'success');
     });
 
+    $('btn-an-export-csv').addEventListener('click', () => {
+      const d = state.analyze.result;
+      if (!d || !d.scenes?.length) return;
+      const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        ['scene', 'start_seconds', 'end_seconds', 'duration_seconds', 'pacing', 'transcript'],
+        ...d.scenes.map((scene) => [
+          scene.index,
+          scene.start,
+          scene.end,
+          scene.duration,
+          scene.pacing,
+          scene.transcript,
+        ]),
+      ];
+      const csv = rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n');
+      const base = (d.video_name || 'video').replace(/\.[^.]+$/, '');
+      downloadBlob(`\uFEFF${csv}`, `${base}_scenes.csv`, 'text/csv;charset=utf-8');
+      showToast('Exported scene list .CSV', 'success');
+    });
+
     $('analyze-search-input').addEventListener('input', (e) => {
       state.analyze.search = e.target.value;
+      state.analyze.pageIndex = 0;
       renderAnalyzeResults();
     });
 

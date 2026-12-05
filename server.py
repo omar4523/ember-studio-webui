@@ -166,6 +166,7 @@ def _serve_spa() -> FileResponse:
 
 
 @app.get("/")
+@app.get("/overview")
 @app.get("/whisper")
 @app.get("/render")
 @app.get("/queue")
@@ -386,6 +387,14 @@ def api_queue_remove_delete(id: str = Query(...)) -> dict[str, Any]:
 @app.post("/api/queue/remove")
 def api_queue_remove_post(req: QueueRemoveReq) -> dict[str, Any]:
     return {"ok": queue_mgr.remove_item(req.id)}
+
+
+@app.post("/api/queue/retry")
+def api_queue_retry(req: QueueRemoveReq) -> dict[str, Any]:
+    retried = queue_mgr.retry_item(req.id)
+    if not retried:
+        raise HTTPException(status_code=404, detail="Failed queue job not found.")
+    return {"ok": True}
 
 
 @app.post("/api/queue/reorder")

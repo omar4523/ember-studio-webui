@@ -137,6 +137,23 @@ class QueueManager:
                 self._save()
             return removed
 
+    def retry_item(self, item_id: str) -> bool:
+        """Return a failed job to the queue without changing its project inputs."""
+        with self._lock:
+            for item in self.items:
+                if item["id"] == item_id and item.get("status") == "ERROR":
+                    item.update({
+                        "status": "QUEUED",
+                        "stage": None,
+                        "progress": 0.0,
+                        "seg_per_min": 0.0,
+                        "eta_sec": 0.0,
+                        "error": None,
+                    })
+                    self._save()
+                    return True
+            return False
+
     def reorder(self, ordered_ids: list[str]) -> list[dict[str, Any]]:
         with self._lock:
             by_id = {it["id"]: it for it in self.items}

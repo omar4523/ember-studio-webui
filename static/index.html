@@ -37,8 +37,8 @@
 <body class="bg-[#0B0E14] text-slate-100 min-h-screen flex">
 
   <!-- Persistent 240px Left Sidebar -->
-  <aside class="w-[240px] shrink-0 bg-[#0F131C] border-r border-[#1E2430] flex flex-col justify-between min-h-screen sticky top-0 h-screen select-none">
-    <div>
+  <aside class="studio-sidebar w-[240px] shrink-0 bg-[#0F131C] border-r border-[#1E2430] flex flex-col justify-between min-h-screen sticky top-0 h-screen select-none">
+    <div class="sidebar-scroll">
       <!-- Brand Header -->
       <div class="px-5 pt-6 pb-6 flex items-center gap-3">
         <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shadow-[0_0_16px_rgba(245,158,11,0.25)]">
@@ -54,12 +54,26 @@
 
       <!-- Navigation -->
       <nav class="px-3 space-y-1.5" aria-label="Primary Navigation">
-        <a href="#/whisper" data-route="whisper" class="nav-item active" id="nav-whisper">
+        <div class="nav-group-label">WORKSPACE</div>
+        <a href="#/overview" data-route="overview" class="nav-item active" id="nav-overview">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="3" width="8" height="8" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="11" width="7" height="10" rx="1.5"></rect>
+              <rect x="3" y="14" width="8" height="7" rx="1.5"></rect>
+            </svg>
+            <span>Overview</span>
+          </span>
+          <span class="nav-dot"></span>
+        </a>
+        <div class="nav-group-label">PRODUCTION</div>
+        <a href="#/whisper" data-route="whisper" class="nav-item" id="nav-whisper">
           <span class="flex items-center gap-3">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="5 3 19 12 5 21 5 3"></polygon>
             </svg>
-            <span>1. Whisper Sync</span>
+            <span>Whisper Sync</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -71,7 +85,7 @@
               <line x1="8" y1="21" x2="16" y2="21"></line>
               <line x1="12" y1="17" x2="12" y2="21"></line>
             </svg>
-            <span>2. Render Monitor</span>
+            <span>Render Monitor</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -83,18 +97,19 @@
               <rect x="3" y="10" width="18" height="4" rx="1"></rect>
               <rect x="3" y="16" width="12" height="4" rx="1"></rect>
             </svg>
-            <span>3. Auto Queue</span>
+            <span>Project Queue</span>
           </span>
           <span class="nav-dot"></span>
         </a>
 
+        <div class="nav-group-label">TOOLKIT</div>
         <a href="#/checker" data-route="checker" class="nav-item" id="nav-checker">
           <span class="flex items-center gap-3">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M9 12l2 2 4-4"></path>
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
-            <span>4. Scene Checker</span>
+            <span>Scene Checker</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -107,7 +122,7 @@
               <rect x="3" y="14" width="7" height="7" rx="1"></rect>
               <rect x="14" y="14" width="7" height="7" rx="1"></rect>
             </svg>
-            <span>5. Video Analyzer</span>
+            <span>Video Analyzer</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -117,7 +132,7 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
             </svg>
-            <span>6. Saved Profiles</span>
+            <span>Saved Profiles</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -132,7 +147,7 @@
               <line x1="3" y1="12" x2="3.01" y2="12"></line>
               <line x1="3" y1="18" x2="3.01" y2="18"></line>
             </svg>
-            <span>7. Image Arranger</span>
+            <span>Image Arranger</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -145,7 +160,7 @@
               <rect x="3" y="13" width="7" height="7" rx="1"></rect>
               <rect x="14" y="13" width="7" height="7" rx="1"></rect>
             </svg>
-            <span>8. Instagram Parts</span>
+            <span>Video Parts</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -155,7 +170,7 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-11v14"></path>
             </svg>
-            <span>9. Audio Stitcher</span>
+            <span>Audio Stitcher</span>
           </span>
           <span class="nav-dot"></span>
         </a>
@@ -180,7 +195,95 @@
   </aside>
 
   <!-- Main Content Area -->
-  <main class="flex-1 min-w-0 bg-[#0B0E14] px-7 py-6 overflow-y-auto">
+  <main class="studio-main flex-1 min-w-0 bg-[#0B0E14] px-7 py-6 overflow-y-auto">
+    <header class="workspace-topbar">
+      <div class="topbar-crumbs">
+        <span class="topbar-kicker">EMBER STUDIO</span>
+        <span class="topbar-separator">/</span>
+        <span id="topbar-page-title" class="topbar-current">Whisper Sync</span>
+      </div>
+      <div class="topbar-actions">
+        <span class="topbar-local"><span class="topbar-local-dot"></span>LOCAL WORKSPACE</span>
+        <button id="btn-topbar-new-sync" type="button" class="topbar-quick-action">
+          <span class="topbar-plus">+</span> New sync
+          <span class="topbar-shortcut">↵</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== PROJECT OVERVIEW ==================== -->
+    <section id="page-overview" class="page-view hidden max-w-[1360px] mx-auto space-y-6">
+      <div class="overview-hero">
+        <div class="overview-hero-copy">
+          <div class="eyebrow"><span class="eyebrow-line"></span> YOUR PRODUCTION WORKSPACE</div>
+          <h1>Make every frame<br /><span>count.</span></h1>
+          <p>Prepare, analyze, and render your story projects from one focused workspace. Track every job from the first audio sync to the final export.</p>
+          <div class="overview-hero-actions">
+            <button type="button" id="btn-overview-new-project" class="btn-primary"><span>＋</span> Start a new project</button>
+            <button type="button" id="btn-overview-open-queue" class="btn-secondary">View render queue <span>→</span></button>
+          </div>
+        </div>
+        <div class="overview-hero-art" aria-hidden="true">
+          <div class="hero-orbit hero-orbit-one"></div>
+          <div class="hero-orbit hero-orbit-two"></div>
+          <div class="hero-core"><span>ES</span></div>
+          <span class="hero-spark hero-spark-one"></span><span class="hero-spark hero-spark-two"></span>
+          <div class="hero-art-caption">STORY<br />TO SCREEN</div>
+        </div>
+        <div class="overview-hero-meta"><span>01</span> &nbsp; / &nbsp; PRODUCTION OVERVIEW</div>
+      </div>
+
+      <div class="overview-section-heading">
+        <div><div class="eyebrow">LIVE WORKSPACE</div><h2>At a glance</h2></div>
+        <span class="overview-updated"><span class="live-dot overview-live-dot"></span> Refreshes automatically</span>
+      </div>
+      <div class="overview-metrics">
+        <article class="overview-metric metric-amber">
+          <span class="metric-icon">◈</span><span class="metric-label">ACTIVE JOB</span>
+          <strong id="overview-active-job">No active job</strong><span id="overview-active-detail" class="metric-footnote">Ready when you are</span>
+        </article>
+        <article class="overview-metric metric-indigo">
+          <span class="metric-icon">≋</span><span class="metric-label">IN THE QUEUE</span>
+          <strong id="overview-queue-count">0 projects</strong><span id="overview-queue-detail" class="metric-footnote">No projects waiting</span>
+        </article>
+        <article class="overview-metric metric-emerald">
+          <span class="metric-icon">▣</span><span class="metric-label">SAVED ANALYSES</span>
+          <strong id="overview-profile-count">0 profiles</strong><span class="metric-footnote">Reusable scene breakdowns</span>
+        </article>
+        <article class="overview-metric metric-cyan">
+          <span class="metric-icon">⌁</span><span class="metric-label">RENDER ENGINE</span>
+          <strong id="overview-engine-status">Checking…</strong><span id="overview-engine-detail" class="metric-footnote">Local NVENC pipeline</span>
+        </article>
+      </div>
+
+      <div class="overview-lower-grid">
+        <section class="overview-panel">
+          <div class="overview-panel-heading"><div><div class="eyebrow">YOUR WORKFLOW</div><h2>From source to story</h2></div><span class="panel-index">01 — 04</span></div>
+          <div class="workflow-list">
+            <button type="button" class="workflow-step" data-open-route="whisper"><span class="workflow-number">01</span><span class="workflow-copy"><strong>Sync your scenes</strong><small>Align narration, images, and timing</small></span><span class="workflow-arrow">↗</span></button>
+            <button type="button" class="workflow-step" data-open-route="checker"><span class="workflow-number">02</span><span class="workflow-copy"><strong>Check your assets</strong><small>Catch missing panels before rendering</small></span><span class="workflow-arrow">↗</span></button>
+            <button type="button" class="workflow-step" data-open-route="render"><span class="workflow-number">03</span><span class="workflow-copy"><strong>Render the project</strong><small>Monitor workers, speed, and GPU load</small></span><span class="workflow-arrow">↗</span></button>
+            <button type="button" class="workflow-step" data-open-route="queue"><span class="workflow-number">04</span><span class="workflow-copy"><strong>Run a batch overnight</strong><small>Queue projects and let them chain</small></span><span class="workflow-arrow">↗</span></button>
+          </div>
+        </section>
+        <section class="overview-panel overview-queue-panel">
+          <div class="overview-panel-heading"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Project queue</h2></div><button id="btn-overview-refresh" class="text-link-button" type="button">Refresh ↻</button></div>
+          <div id="overview-recent-jobs" class="overview-recent-list"><div class="overview-empty">Your project activity will appear here.</div></div>
+          <button type="button" id="btn-overview-see-queue" class="overview-see-all">Open full queue <span>→</span></button>
+        </section>
+      </div>
+
+      <section class="overview-tools-panel">
+        <div class="overview-panel-heading"><div><div class="eyebrow">BUILT FOR THE WHOLE EDIT</div><h2>Tools for every stage</h2></div><span class="panel-index">EXPLORE THE TOOLKIT</span></div>
+        <div class="tool-shortcuts">
+          <button class="tool-shortcut" data-open-route="analyze"><span class="tool-shortcut-icon">◫</span><strong>Video analyzer</strong><small>Find cuts &amp; pacing</small><span class="workflow-arrow">↗</span></button>
+          <button class="tool-shortcut" data-open-route="profiles"><span class="tool-shortcut-icon">▤</span><strong>Saved profiles</strong><small>Reopen past analyses</small><span class="workflow-arrow">↗</span></button>
+          <button class="tool-shortcut" data-open-route="arrange"><span class="tool-shortcut-icon">⠿</span><strong>Image arranger</strong><small>Organize timestamped art</small><span class="workflow-arrow">↗</span></button>
+          <button class="tool-shortcut" data-open-route="parts"><span class="tool-shortcut-icon">▦</span><strong>Video parts</strong><small>Prepare social clips</small><span class="workflow-arrow">↗</span></button>
+          <button class="tool-shortcut" data-open-route="audio"><span class="tool-shortcut-icon">≋</span><strong>Audio stitcher</strong><small>Join voiceover tracks</small><span class="workflow-arrow">↗</span></button>
+        </div>
+      </section>
+    </section>
 
     <!-- ==================== PAGE 1: WHISPER SYNC ==================== -->
     <section id="page-whisper" class="page-view max-w-[1360px] mx-auto space-y-5">
@@ -545,6 +648,13 @@
         </div>
       </div>
 
+      <div class="queue-summary-strip" aria-label="Queue summary">
+        <div class="queue-summary-item"><span>Total projects</span><strong id="queue-total-count">0</strong></div>
+        <div class="queue-summary-item"><span>Waiting</span><strong id="queue-pending-count">0</strong></div>
+        <div class="queue-summary-item"><span>Completed</span><strong id="queue-completed-count">0</strong></div>
+        <div class="queue-summary-item"><span>Needs attention</span><strong id="queue-error-count">0</strong></div>
+      </div>
+
       <!-- Queue List -->
       <div id="queue-list" class="space-y-3.5">
         <!-- Populated dynamically by app.js -->
@@ -714,15 +824,15 @@
           </div>
         </div>
         <div class="md:col-span-2">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Start (MM:SS)</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5" title="Only analyze the part of the video inside this time range.">Start (MM:SS)</label>
           <input id="analyze-start" type="text" value="00:00" placeholder="00:00" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white focus:outline-none" />
         </div>
         <div class="md:col-span-2">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">End (MM:SS)</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5" title="Leave blank to analyze through the end of the video.">End (MM:SS)</label>
           <input id="analyze-end" type="text" value="" placeholder="Full Video" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-3 py-2 text-xs font-mono-num text-white placeholder-slate-600 focus:outline-none" />
         </div>
         <div class="md:col-span-1">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Cut Thresh</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5" title="Lower values detect more subtle cuts; higher values ignore smaller visual changes.">Cut Threshold</label>
           <input id="analyze-threshold" type="number" step="0.02" min="0.1" max="0.8" value="0.28" class="w-full bg-[#0B0E14] border border-[#1E2430] focus:border-amber-500 rounded-lg px-2.5 py-2 text-xs font-mono-num text-white focus:outline-none" />
         </div>
         <div class="md:col-span-2 flex items-center justify-end gap-2.5 pb-1">
@@ -734,10 +844,14 @@
       </div>
 
       <!-- KPIs -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
           <div class="text-xs text-slate-400">Total Scenes</div>
           <div id="an-kpi-total" class="text-2xl font-bold font-mono-num text-white mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Video Duration</div>
+          <div id="an-kpi-duration" class="text-2xl font-bold font-mono-num text-white mt-1">--</div>
         </div>
         <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
           <div class="text-xs text-slate-400">Avg Shot Duration</div>
@@ -746,6 +860,10 @@
         <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
           <div class="text-xs text-slate-400">Fight / Action Cuts</div>
           <div id="an-kpi-fight" class="text-2xl font-bold font-mono-num text-amber-400 mt-1">--</div>
+        </div>
+        <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
+          <div class="text-xs text-slate-400">Normal / Transition Cuts</div>
+          <div id="an-kpi-normal" class="text-2xl font-bold font-mono-num text-slate-200 mt-1">--</div>
         </div>
         <div class="bg-[#131823] border border-[#1E2430] rounded-xl p-4">
           <div class="text-xs text-slate-400">Calm / Story Cuts</div>
@@ -769,6 +887,7 @@
             <button id="btn-an-export-edit" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-300 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Edit Plan .TXT</button>
             <button id="btn-an-export-txt" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-amber-400 hover:border-amber-500/50 disabled:opacity-40 cursor-pointer">Export .TXT</button>
             <button id="btn-an-export-json" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-cyan-400 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer">Export .JSON</button>
+            <button id="btn-an-export-csv" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-emerald-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Export .CSV</button>
             <button id="btn-an-open-dir" disabled class="px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#283142] text-xs font-medium text-slate-300 hover:border-emerald-500/50 disabled:opacity-40 cursor-pointer">Open Folder</button>
           </div>
         </div>
@@ -781,6 +900,21 @@
       <div id="analyze-scenes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
         <div class="col-span-full bg-[#131823] border border-[#1E2430] rounded-xl p-8 text-center text-sm text-slate-500">
           Enter a video path above and click <span class="text-amber-400 font-medium">Analyze Video</span> to build the full scene grid synced to story audio.
+        </div>
+      </div>
+      <div id="analyze-scene-pagination" class="scene-pagination hidden">
+        <span id="analyze-scene-range" class="scene-range-label">Showing 0 scenes</span>
+        <div class="scene-pagination-controls">
+          <label class="scene-page-size">Per page
+            <select id="analyze-scene-page-size" aria-label="Scenes per page">
+              <option value="24">24</option>
+              <option value="48" selected>48</option>
+              <option value="96">96</option>
+            </select>
+          </label>
+          <button type="button" id="btn-an-scenes-prev" disabled class="scene-page-button">← Previous</button>
+          <span id="analyze-scene-page" class="scene-page-indicator">Page 1 of 1</span>
+          <button type="button" id="btn-an-scenes-next" disabled class="scene-page-button">Next →</button>
         </div>
       </div>
     </section>

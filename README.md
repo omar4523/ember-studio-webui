@@ -8,6 +8,11 @@
 
 Ember Studio splits long-form narrated panel/scene video production into dedicated views:
 
+### Production Overview (`/overview`)
+
+- Start here for a guided source-to-screen workflow, quick links to each production tool, and a live snapshot of the render engine, queued projects, and saved analyses.
+- Recent queue activity refreshes automatically so failed, waiting, and active projects are easy to spot.
+
 ### 1. Whisper Audio-to-Scene Matcher (`/whisper`)
 ![Whisper Audio-to-Scene Matcher](docs/images/page1_whisper.png)
 
@@ -34,6 +39,7 @@ Ember Studio splits long-form narrated panel/scene video production into dedicat
 - **Hands-Free Overnight Chaining (`queue_manager.py`)**: Persists jobs to `render_queue.json` and runs a background queue worker thread.
 - **Automatic 2-Stage Execution**: When **Auto-Start Next Job When Done** is `ON`, completing a job automatically picks the next `QUEUED` project, runs **Stage 1 (Whisper Sync)** if `matched_timeline.json` does not exist yet, frees VRAM, and launches **Stage 2 (NVENC Render)**.
 - **Drag-and-Drop Reordering**: Reorder queued projects directly in the UI, monitor live `RENDERING NOW` speed pills, and click **Open Folder** on `COMPLETED` jobs to open the output directory in Windows Explorer.
+- Expand **Task details & source files** to review each job's inputs and settings; retry failed jobs without re-entering their project paths.
 
 ---
 
@@ -52,6 +58,7 @@ Ember Studio splits long-form narrated panel/scene video production into dedicat
 - **Scene Cut & Pacing Detection (`video_analyzer.py`)**: Scans any reference or story video (`.mp4`, `.mkv`, `.mov`, or custom `Start` → `End` window) via FFmpeg scene-change detection (`gt(scene, threshold)`), computing average/median shot duration, cuts-per-minute chart, and classifying cuts into **`FIGHT` / `NORMAL` / `CALM`**.
 - **Master Scene Grid (`scene_grid_all.jpg`)**: Extracts a thumbnail for **every** detected scene and compiles a labeled contact-sheet grid (`#Index Timestamp [PACING]`) plus a browsable WebUI grid.
 - **Synced Story Audio**: Optionally runs `faster-whisper` (6 GB VRAM safe) on the video's audio track and maps spoken narration directly beneath each scene card, exporting `video_analysis.json` and `VIDEO_ANALYSIS.md`.
+- Review duration and pacing totals, filter and search scenes, page through large analyses (24/48/96 scenes per page), and export scene timing, pacing, and transcripts as CSV, JSON, or TXT.
 
 ---
 
